@@ -37,10 +37,16 @@ import {
   type PersonalityProfile,
 } from '@/types/companion';
 import type { AppSettings } from '@/types/settings';
+import type {
+  CharacterCoordinationResult,
+  CharacterEmotionalSnapshot,
+  CoordinatedCharacterPayload,
+} from '@/types/intelligence';
 import type { ConversationWorkspaceController } from './useConversations';
 import {
   GRAMY_DEFAULT_PERSONALITY,
   computePersonalityEnergy,
+  getPersonalityProfileById,
   selectContextualReaction,
 } from '@/core/personalityEngine';
 import {
@@ -55,6 +61,7 @@ import {
   EmotionalContinuityEngine,
   type ContextualMoodResolution,
 } from '@/core/emotionalContinuity';
+import { mapToCharacterConversationIntent } from '@/intelligence/responseCoordinator';
 import { useCharacterActivity } from './useCharacterActivity';
 
 const DEFAULT_REACTION_DURATION_MS = 950;
@@ -131,6 +138,12 @@ export interface CharacterController {
   submitMessage: (rawMessage: string, conversationId?: string) => void;
   handleSpeechTypingComplete: (speechId: number) => void;
   wakeUp: () => void;
+  // Companion Intelligence v1 coordination boundary (Character Engine stays authoritative)
+  getEmotionalSnapshot: () => CharacterEmotionalSnapshot;
+  setPersonalityProfile: (profileId: string) => void;
+  beginConversationTurn: (userText: string, conversationId: string) => void;
+  applyOrchestratedResponse: (payload: CoordinatedCharacterPayload) => CharacterCoordinationResult;
+  handleConversationInterrupted: (reason: 'error' | 'cancelled', conversationId: string) => void;
   // Voice lifecycle hooks (decoupled from voice UI, backed by CharacterEvent)
   enterVoiceListening: () => void;
   enterVoiceProcessing: () => void;
@@ -1400,16 +1413,18 @@ export function useCharacter(
         const channel = event.channel ?? (isVoiceSessionActive ? 'voice' : 'text');
         const targetConversationId = event.conversationId;
 
-        // Commit response strictly to its originating conversation (drops safely if deleted)
-        if (conversations && targetConversationId) {
-          conversations.appendMessageToConversation(
-            targetConversationId,
-            'assistant',
-            event.text,
-            channel,
-          );
-        } else {
-          appendConversationMessage(targetConversationId, 'assistant', event.text, channel);
+        // Commit response strictly to its originating conversation unless orchestrator already saved it
+        if (!event.skipHistoryAppend) {
+          if (conversations && targetConversationId) {
+            conversations.appendMessageToConversation(
+              targetConversationId,
+              'assistant',
+              event.text,
+              channel,
+            );
+          } else {
+            appendConversationMessage(targetConversationId, 'assistant', event.text, channel);
+          }
         }
 
         // If user switched to a different conversation while this reply was in flight,
@@ -1420,10 +1435,13 @@ export function useCharacter(
 
         const tone = event.emotionalTone ?? 'neutral';
         const impact = event.emotionalImpact ?? 0.32;
+        const shouldPreserveNeutralMood = Boolean(event.preserveMoodIfUnset && !event.mood);
+
+        // Only record meaningful emotional impact; calm factual turns gently log neutral chat without shifting mood
         continuityEngine.recordInteraction({
           type: channel === 'voice' ? 'voice-chat' : 'chat',
           label: event.intent ? `Chat (${event.intent})` : 'Conversation',
-          intensity: impact,
+          intensity: shouldPreserveNeutralMood ? Math.min(0.12, impact) : impact,
           outcome: tone,
           moodImpact: event.mood,
         });
@@ -1436,15 +1454,19 @@ export function useCharacter(
           conversationId: targetConversationId ?? null,
         });
 
-        if (decision?.mood) {
-          applyContextualMood({
-            candidateMood: decision.mood,
-            source: 'conversation',
-            baseDecayMs: decision.moodDecayMs ?? 6000,
-            conversationIntent: event.intent,
-            emotionalTone: tone,
-          });
+        if (!shouldPreserveNeutralMood) {
+          const candidateMood = event.mood ?? decision?.mood;
+          if (candidateMood) {
+            applyContextualMood({
+              candidateMood,
+              source: 'conversation',
+              baseDecayMs: decision?.moodDecayMs ?? 6000,
+              conversationIntent: event.intent,
+              emotionalTone: tone,
+            });
+          }
         }
+
         if (event.reaction && channel === 'text') {
           triggerVisualReaction(event.reaction);
         }
@@ -1836,6 +1858,157 @@ export function useCharacter(
       channel: 'text',
       conversationId,
     });
+  }
+
+  /**
+   * Read-only emotional context snapshot supplied to Companion Intelligence.
+   * Keeps Character Engine as the single authoritative owner of Mood, State, and Continuity.
+   */
+  function getEmotionalSnapshot(): CharacterEmotionalSnapshot {
+    const ctx = continuityEngine.getContext();
+    const diag = continuityEngine.getDiagnostics();
+    const intensity = clamp(
+      Math.max(ctx.negativeExperience, ctx.positiveExperience, Math.abs(ctx.comfort - 72) * 1.4) /
+        100,
+      0.1,
+      1,
+    );
+    return {
+      currentMood: mood.value,
+      currentState: state.value,
+      comfort: ctx.comfort,
+      positiveExperience: ctx.positiveExperience,
+      negativeExperience: ctx.negativeExperience,
+      emotionalIntensity: Number(intensity.toFixed(2)),
+      recoveryStatus: diag.recoveryStatus,
+      recentInteractions: ctx.recentInteractions,
+    };
+  }
+
+  /**
+   * Switches stable Personality profile without erasing current temporary Mood or Emotional Continuity.
+   */
+  function setPersonalityProfile(profileId: string): void {
+    const next = getPersonalityProfileById(profileId);
+    personality.value = next;
+    continuityEngine.setActiveStateSignals({ calmTrait: next.traits.calm });
+    lastEventType.value = 'PERSONALITY_SET';
+    lastEventDetail.value = next.name;
+    lastEventAt.value = formatEventTime();
+  }
+
+  /**
+   * Initiates the non-blocking reaction -> thinking animation lifecycle when Companion Intelligence
+   * starts processing a user message in the active conversation.
+   */
+  function beginConversationTurn(userText: string, conversationId: string): void {
+    hasInteracted.value = true;
+    currentDraft = '';
+    previousDraftLength = 0;
+    keystrokeTimestamps = [];
+    typingProgress.value = 0;
+    activity.resetInactivity();
+    interruptAutonomousAction();
+
+    clearTransientTimers();
+    currentSpeech.value = null;
+    currentSpeechConversationId = null;
+
+    recordDiagnosticEvent({
+      type: 'USER_MESSAGE',
+      text: userText,
+      channel: 'text',
+      conversationId,
+    });
+
+    if (pinnedState.value !== null) {
+      return;
+    }
+
+    emitMicroAnimation('look-at-user');
+    setState('reacting');
+
+    const reactBeatMs = activity.prefersReducedMotion.value ? 90 : 220;
+    reactionTimer = setTimeout(() => {
+      reactionTimer = null;
+      if (isConversationActive(conversationId) && pinnedState.value === null) {
+        dispatchEvent({ type: 'ASSISTANT_THINKING', conversationId });
+      }
+    }, reactBeatMs);
+  }
+
+  /**
+   * Evaluates a validated AI response payload through the Character Event System & Emotional Continuity.
+   * Returns exact before/after mood telemetry for Developer Playground diagnostics.
+   */
+  function applyOrchestratedResponse(
+    payload: CoordinatedCharacterPayload,
+  ): CharacterCoordinationResult {
+    const moodBefore = mood.value;
+    const mappedIntent = mapToCharacterConversationIntent(
+      payload.conversationalIntent,
+      payload.emotionalTone,
+    );
+
+    reactionTimer = clearTimer(reactionTimer);
+
+    dispatchEvent({
+      type: 'ASSISTANT_RESPONSE',
+      text: payload.text,
+      conversationId: payload.conversationId,
+      mood: payload.proposedMood,
+      intent: mappedIntent,
+      emotionalTone: payload.emotionalTone,
+      emotionalImpact: payload.emotionalImpact,
+      reaction: payload.reaction,
+      speakingDurationMs: payload.speakingDurationMs,
+      channel: payload.channel,
+      skipHistoryAppend: true,
+      preserveMoodIfUnset: payload.proposedMood === undefined,
+    });
+
+    const finalMood = mood.value;
+    let note: string;
+    if (payload.proposedMood === undefined) {
+      note = `Neutral turn preserved ${finalMood} mood`;
+    } else if (finalMood === payload.proposedMood) {
+      note = `Accepted proposed ${payload.proposedMood}`;
+    } else {
+      note = `Continuity adapted ${payload.proposedMood} → ${finalMood}`;
+    }
+
+    return {
+      moodBefore,
+      proposedMood: payload.proposedMood ?? null,
+      finalMood,
+      triggeredEvent: 'ASSISTANT_RESPONSE',
+      note,
+    };
+  }
+
+  /**
+   * Settles Gramy gently back to passive state when a provider request fails or is cancelled,
+   * preserving Mood and Emotional Continuity cleanly.
+   */
+  function handleConversationInterrupted(
+    reason: 'error' | 'cancelled',
+    conversationId: string,
+  ): void {
+    if (!isConversationActive(conversationId)) {
+      return;
+    }
+    reactionTimer = clearTimer(reactionTimer);
+    if (pinnedState.value === null && (state.value === 'thinking' || state.value === 'reacting')) {
+      settleToPassiveState();
+    }
+    if (reason === 'error') {
+      emitMicroAnimation('tilt-nod');
+    } else {
+      emitMicroAnimation('settle-pose');
+    }
+    lastEventType.value = reason === 'error' ? 'AI_ERROR' : 'AI_CANCELLED';
+    lastEventDetail.value = reason === 'error' ? 'awaiting retry' : 'generation cancelled';
+    lastEventAt.value = formatEventTime();
   }
 
   function handleSpeechTypingComplete(speechId: number): void {
@@ -2278,6 +2451,11 @@ export function useCharacter(
     submitMessage,
     handleSpeechTypingComplete,
     wakeUp,
+    getEmotionalSnapshot,
+    setPersonalityProfile,
+    beginConversationTurn,
+    applyOrchestratedResponse,
+    handleConversationInterrupted,
     enterVoiceListening,
     enterVoiceProcessing,
     startVoiceSpeaking,

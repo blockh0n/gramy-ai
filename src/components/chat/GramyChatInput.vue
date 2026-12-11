@@ -3,10 +3,12 @@ import { computed, ref } from 'vue';
 
 interface Props {
   characterName?: string;
+  isGenerating?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   characterName: 'Gramy',
+  isGenerating: false,
 });
 
 const emit = defineEmits<{
@@ -15,14 +17,17 @@ const emit = defineEmits<{
   (e: 'focus'): void;
   (e: 'blur'): void;
   (e: 'start-voice'): void;
+  (e: 'cancel'): void;
 }>();
 
 const draft = ref('');
 const isFocused = ref(false);
 const inputRef = ref<HTMLInputElement | null>(null);
 
-const canSubmit = computed(() => draft.value.trim().length > 0);
-const placeholderText = computed(() => `Talk to ${props.characterName}...`);
+const canSubmit = computed(() => !props.isGenerating && draft.value.trim().length > 0);
+const placeholderText = computed(() =>
+  props.isGenerating ? `${props.characterName} is thinking…` : `Talk to ${props.characterName}...`,
+);
 
 function handleInput(event: Event): void {
   const target = event.target as HTMLInputElement;
@@ -41,6 +46,9 @@ function handleBlur(): void {
 }
 
 function handleSubmit(): void {
+  if (props.isGenerating) {
+    return;
+  }
   const value = draft.value.trim();
   if (!value) {
     return;
@@ -79,6 +87,7 @@ function handleSubmit(): void {
       <button
         type="button"
         class="chat-input__mic"
+        :disabled="isGenerating"
         aria-label="Start voice interaction"
         title="Voice mode"
         @click="emit('start-voice')"
@@ -101,6 +110,26 @@ function handleSubmit(): void {
       </button>
 
       <button
+        v-if="isGenerating"
+        type="button"
+        class="chat-input__cancel"
+        aria-label="Cancel response"
+        title="Cancel response"
+        @click="emit('cancel')"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <rect x="5" y="5" width="14" height="14" rx="3" />
+        </svg>
+      </button>
+
+      <button
+        v-else
         type="submit"
         class="chat-input__send"
         :disabled="!canSubmit"
@@ -201,10 +230,48 @@ function handleSubmit(): void {
       color $duration-fast $ease-out-expo,
       transform $duration-fast $ease-out-expo;
 
-    &:hover {
+    &:hover:not(:disabled) {
       background-color: var(--control-subtle-hover);
       border-color: $color-border-subtle;
       color: $color-text-primary;
+      transform: translateY(-1px);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+
+  &__cancel {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border: 1px solid $color-border-hover;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--control-subtle-hover);
+    color: $color-text-primary;
+    cursor: pointer;
+    transition:
+      background-color $duration-fast $ease-out-expo,
+      border-color $duration-fast $ease-out-expo,
+      transform $duration-fast $ease-out-expo;
+
+    &:hover {
+      background-color: $color-accent-surface;
+      border-color: transparent;
+      color: $color-accent-ink;
       transform: translateY(-1px);
     }
 
@@ -256,6 +323,7 @@ function handleSubmit(): void {
 
   @include reduced-motion {
     .chat-input__mic,
+    .chat-input__cancel,
     .chat-input__send {
       transition: background-color $duration-fast linear, color $duration-fast linear;
 

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useConversations } from '@/composables/useConversations';
 import { useCharacter } from '@/composables/useCharacter';
+import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import { useVoiceDemo } from '@/composables/useVoiceDemo';
 import type { SettingsSectionId } from '@/types/settings';
 import GramyCharacter from '@/components/character/GramyCharacter.vue';
@@ -40,6 +41,18 @@ const character = useCharacter({
   reactionDurationMs: 1050,
   speechHoldDurationMs: 4400,
 });
+
+const intelligence = useCompanionIntelligence({
+  conversations,
+  character,
+  settings,
+});
+
+const isActiveConversationGenerating = computed(
+  () =>
+    intelligence.isGenerating.value &&
+    intelligence.generatingConversationId.value === conversations.activeConversationId.value,
+);
 
 const voice = useVoiceDemo(character, settings, conversations);
 
@@ -155,7 +168,10 @@ function handleSubmitMessage(rawMessage: string): void {
   if (isSidebarOpen.value && sidebarViewMode.value === 'list') {
     sidebarViewMode.value = 'transcript';
   }
-  character.submitMessage(trimmed, activeId);
+  void intelligence.sendMessage(trimmed, {
+    conversationId: activeId,
+    channel: 'text',
+  });
 }
 
 const hintText = computed(() => {
@@ -186,6 +202,9 @@ const hintText = computed(() => {
   }
   if (voice.phase.value === 'speaking') {
     return 'Tap Stop anytime to interrupt';
+  }
+  if (isActiveConversationGenerating.value) {
+    return `${displayName.value} is thinking…`;
   }
   if (character.state.value === 'sleeping') {
     return `${displayName.value} drifted off · click or type to wake`;
@@ -355,7 +374,8 @@ onUnmounted(() => {
                 character.hasInteracted.value &&
                 character.state.value !== 'sleeping' &&
                 !character.isDragging.value &&
-                !voice.isVoiceActive.value,
+                !voice.isVoiceActive.value &&
+                !isActiveConversationGenerating,
               'interaction-hint--hidden': isMobileDrawerOpen,
             }"
           >
@@ -365,31 +385,66 @@ onUnmounted(() => {
       </main>
 
       <footer class="home-footer">
-        <Transition name="dock-swap" mode="out-in">
-          <GramyVoiceBar
-            v-if="voice.isVoiceActive.value"
-            key="voice-bar"
-            :phase="voice.phase.value"
-            :formatted-duration="voice.formattedDuration.value"
-            :transcript="voice.lastTranscript.value"
-            :voice-name="voice.selectedVoiceMeta.value.name"
-            :character-name="displayName"
-            @finish-listening="voice.finishListening"
-            @interrupt-speaking="voice.interruptSpeaking"
-            @cancel="voice.cancelVoice"
-          />
+        <div class="footer-stack">
+          <Transition name="error-banner">
+            <div
+              v-if="intelligence.activeFailedRequest.value && !voice.isVoiceActive.value"
+              class="intelligence-error"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="intelligence-error__text">
+                {{ intelligence.activeFailedRequest.value.errorMessage }}
+              </span>
+              <div class="intelligence-error__actions">
+                <button
+                  v-if="intelligence.activeFailedRequest.value.retryable"
+                  type="button"
+                  class="intelligence-error__retry"
+                  @click="intelligence.retryFailedMessage()"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  class="intelligence-error__dismiss"
+                  aria-label="Dismiss error"
+                  @click="intelligence.dismissError()"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          </Transition>
 
-          <GramyChatInput
-            v-else
-            key="chat-input"
-            :character-name="displayName"
-            @submit="handleSubmitMessage"
-            @typing="character.handleInputTyping"
-            @focus="character.handleInputFocus"
-            @blur="character.handleInputBlur"
-            @start-voice="voice.startVoice"
-          />
-        </Transition>
+          <Transition name="dock-swap" mode="out-in">
+            <GramyVoiceBar
+              v-if="voice.isVoiceActive.value"
+              key="voice-bar"
+              :phase="voice.phase.value"
+              :formatted-duration="voice.formattedDuration.value"
+              :transcript="voice.lastTranscript.value"
+              :voice-name="voice.selectedVoiceMeta.value.name"
+              :character-name="displayName"
+              @finish-listening="voice.finishListening"
+              @interrupt-speaking="voice.interruptSpeaking"
+              @cancel="voice.cancelVoice"
+            />
+
+            <GramyChatInput
+              v-else
+              key="chat-input"
+              :character-name="displayName"
+              :is-generating="isActiveConversationGenerating"
+              @submit="handleSubmitMessage"
+              @typing="character.handleInputTyping"
+              @focus="character.handleInputFocus"
+              @blur="character.handleInputBlur"
+              @start-voice="voice.startVoice"
+              @cancel="intelligence.cancelGeneration"
+            />
+          </Transition>
+        </div>
       </footer>
     </div>
 
@@ -410,6 +465,9 @@ onUnmounted(() => {
       :is-dragging="character.isDragging.value"
       :diagnostics="character.diagnostics.value"
       :conversation-diagnostics="conversations.diagnostics.value"
+      :personality-id="character.personality.value.id"
+      :intelligence-diagnostics="intelligence.diagnostics.value"
+      :mock-fault-mode="intelligence.mockFaultMode.value"
       @select-state="character.setPinnedState"
       @select-mood="character.setPinnedMood"
       @update-intensity="character.animationIntensity.value = $event"
@@ -426,6 +484,10 @@ onUnmounted(() => {
       @adjust-comfort="character.adjustComfort"
       @trigger-recovery="character.triggerEmotionalRecovery"
       @reset-continuity="character.resetEmotionalContext"
+      @select-personality="character.setPersonalityProfile"
+      @select-provider-mode="intelligence.setProviderMode"
+      @select-context-window="intelligence.setContextWindowSize"
+      @select-mock-fault="intelligence.setMockFaultMode"
       @send-test-message="handleSubmitMessage"
       @reset-default="character.resetToDefault"
     />
@@ -626,6 +688,105 @@ onUnmounted(() => {
   }
 }
 
+.footer-stack {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.intelligence-error {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px 9px 16px;
+  @include liquid-glass-elevated($radius-sm);
+  font-size: $font-size-xs;
+  color: $color-text-primary;
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+    color: $color-text-secondary;
+  }
+
+  &__actions {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__retry {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 1px solid $color-border-hover;
+    background-color: var(--control-subtle-hover);
+    color: $color-text-primary;
+    font-size: $font-size-xs;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color $duration-fast $ease-out-expo,
+      border-color $duration-fast $ease-out-expo,
+      color $duration-fast $ease-out-expo;
+
+    &:hover {
+      background-color: $color-accent-surface;
+      border-color: transparent;
+      color: $color-accent-ink;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+
+  &__dismiss {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: $color-text-muted;
+    font-size: 1rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color $duration-fast $ease-out-expo, background-color $duration-fast $ease-out-expo;
+
+    &:hover {
+      color: $color-text-primary;
+      background-color: var(--control-subtle-hover);
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+}
+
+.error-banner-enter-active,
+.error-banner-leave-active {
+  transition:
+    opacity 180ms $ease-out-expo,
+    transform 200ms $ease-out-expo;
+}
+
+.error-banner-enter-from,
+.error-banner-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
 .dock-swap-enter-active,
 .dock-swap-leave-active {
   transition:
@@ -652,11 +813,15 @@ onUnmounted(() => {
     transition: transform 140ms linear;
   }
 
+  .error-banner-enter-active,
+  .error-banner-leave-active,
   .dock-swap-enter-active,
   .dock-swap-leave-active {
     transition: opacity 120ms linear;
   }
 
+  .error-banner-enter-from,
+  .error-banner-leave-to,
   .dock-swap-enter-from,
   .dock-swap-leave-to {
     transform: none;

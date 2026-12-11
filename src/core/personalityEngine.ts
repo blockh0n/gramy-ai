@@ -14,7 +14,7 @@ import {
  */
 export const GRAMY_DEFAULT_PERSONALITY: PersonalityProfile = {
   id: 'gramy-default',
-  name: 'Curious, Friendly & Calm',
+  name: 'Balanced',
   traits: {
     curious: 0.84,
     friendly: 0.9,
@@ -22,6 +22,69 @@ export const GRAMY_DEFAULT_PERSONALITY: PersonalityProfile = {
     calm: 0.8,
   },
 };
+
+export const PERSONALITY_PROFILES: readonly PersonalityProfile[] = [
+  GRAMY_DEFAULT_PERSONALITY,
+  {
+    id: 'curious',
+    name: 'Curious',
+    traits: {
+      curious: 0.96,
+      friendly: 0.76,
+      playful: 0.64,
+      calm: 0.68,
+    },
+  },
+  {
+    id: 'friendly',
+    name: 'Friendly',
+    traits: {
+      curious: 0.72,
+      friendly: 0.96,
+      playful: 0.68,
+      calm: 0.78,
+    },
+  },
+  {
+    id: 'playful',
+    name: 'Playful',
+    traits: {
+      curious: 0.78,
+      friendly: 0.82,
+      playful: 0.96,
+      calm: 0.46,
+    },
+  },
+  {
+    id: 'calm',
+    name: 'Calm',
+    traits: {
+      curious: 0.64,
+      friendly: 0.76,
+      playful: 0.36,
+      calm: 0.96,
+    },
+  },
+];
+
+export function getPersonalityProfileById(profileId: string): PersonalityProfile {
+  const found = PERSONALITY_PROFILES.find((p) => p.id === profileId) ?? GRAMY_DEFAULT_PERSONALITY;
+  return {
+    ...found,
+    traits: { ...found.traits },
+  };
+}
+
+export function getDominantPersonalityTrait(traits: PersonalityTraits): keyof PersonalityTraits {
+  const entries: [keyof PersonalityTraits, number][] = [
+    ['curious', traits.curious],
+    ['friendly', traits.friendly],
+    ['playful', traits.playful],
+    ['calm', traits.calm],
+  ];
+  entries.sort((a, b) => b[1] - a[1]);
+  return entries[0][0];
+}
 
 export interface WeightedCandidate<T> {
   id: string;

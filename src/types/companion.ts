@@ -232,6 +232,10 @@ export type CharacterEvent =
       reaction?: ReactionVariant;
       speakingDurationMs?: number;
       channel?: 'text' | 'voice';
+      /** When true, Conversation Orchestrator already persisted the assistant message */
+      skipHistoryAppend?: boolean;
+      /** When true and mood is omitted, preserve current Mood without forcing a shift */
+      preserveMoodIfUnset?: boolean;
     }
   | { type: 'VOICE_STARTED' }
   | { type: 'VOICE_FINISHED' }

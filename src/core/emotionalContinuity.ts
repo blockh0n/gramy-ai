@@ -547,9 +547,18 @@ export class EmotionalContinuityEngine {
         transitionReason = `${currentMood} → excited (playful streak)`;
       }
     }
-    // 3. Conversation continuity: demo engine suggests, Character Engine adapts to emotional context
+    // 3. Conversation continuity: AI / demo engine proposes, Character Engine adapts to emotional context
     else if (source === 'conversation') {
-      if (conversationIntent === 'question' || conversationIntent === 'casual') {
+      if (emotionalTone === 'negative' || NEGATIVE_MOODS.has(candidateMood)) {
+        // Negative conversational remarks lower comfort; calm/high-comfort Gramy starts at uncomfortable before annoyed
+        if (candidateMood === 'annoyed' && comfort >= 64 && neg < 42) {
+          finalMood = 'uncomfortable';
+          transitionReason = `${currentMood} → uncomfortable (cautious reaction to sharp words)`;
+        } else {
+          finalMood = candidateMood;
+          transitionReason = `${currentMood} → ${finalMood} (emotional response to chat)`;
+        }
+      } else if (conversationIntent === 'question' || conversationIntent === 'casual') {
         // Neutral questions do not erase an existing negative or strong warm emotional context
         if (neg >= 44 || comfort <= 42) {
           finalMood = neg >= 62 ? 'uncomfortable' : 'neutral';

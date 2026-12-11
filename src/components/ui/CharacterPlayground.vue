@@ -16,7 +16,13 @@ import type {
   InteractionOutcome,
 } from '@/types/companion';
 import type { ConversationWorkspaceDiagnostics } from '@/types/conversation';
+import type {
+  AIProviderMode,
+  CompanionIntelligenceDiagnostics,
+  MockFaultMode,
+} from '@/types/intelligence';
 import { AUTONOMOUS_ACTION_LIST } from '@/core/autonomousBehavior';
+import { PERSONALITY_PROFILES } from '@/core/personalityEngine';
 
 interface Props {
   activeState: CharacterState;
@@ -27,6 +33,9 @@ interface Props {
   isDragging: boolean;
   diagnostics: CharacterDiagnostics;
   conversationDiagnostics: ConversationWorkspaceDiagnostics;
+  personalityId: string;
+  intelligenceDiagnostics: CompanionIntelligenceDiagnostics;
+  mockFaultMode: MockFaultMode;
 }
 
 const props = defineProps<Props>();
@@ -48,15 +57,31 @@ const emit = defineEmits<{
   (e: 'adjust-comfort', delta: number): void;
   (e: 'trigger-recovery'): void;
   (e: 'reset-continuity'): void;
+  (e: 'select-personality', profileId: string): void;
+  (e: 'select-provider-mode', mode: AIProviderMode): void;
+  (e: 'select-context-window', size: number): void;
+  (e: 'select-mock-fault', mode: MockFaultMode): void;
   (e: 'send-test-message', text: string): void;
   (e: 'reset-default'): void;
 }>();
 
 const TEST_MESSAGES: { label: string; text: string }[] = [
-  { label: 'Greeting', text: 'Hello!' },
   { label: 'Positive', text: "I'm feeling great today!" },
-  { label: 'Question', text: 'Why do clouds float?' },
-  { label: 'Supportive', text: 'I feel a bit tired today.' },
+  { label: 'Negative', text: "You're annoying." },
+  { label: 'Check-in', text: 'Hey, how are you?' },
+  { label: 'Neutral', text: 'What time is it?' },
+];
+
+const CONTEXT_WINDOW_OPTIONS = [4, 8, 10, 16];
+
+const MOCK_FAULT_OPTIONS: { value: MockFaultMode; label: string }[] = [
+  { value: 'none', label: 'Fault: None (Healthy)' },
+  { value: 'network', label: 'Fault: Network Error' },
+  { value: 'provider', label: 'Fault: Provider 503' },
+  { value: 'invalid-json', label: 'Fault: Malformed JSON' },
+  { value: 'empty', label: 'Fault: Empty Response' },
+  { value: 'timeout', label: 'Fault: Timeout' },
+  { value: 'rate-limit', label: 'Fault: Rate Limit' },
 ];
 
 const isOpen = ref(false);
@@ -165,6 +190,11 @@ function handleSendCustomMessage(): void {
 function handleIntensityInput(event: Event): void {
   const value = Number((event.target as HTMLInputElement).value);
   emit('update-intensity', value);
+}
+
+function handleMockFaultChange(event: Event): void {
+  const mode = (event.target as HTMLSelectElement).value as MockFaultMode;
+  emit('select-mock-fault', mode);
 }
 
 function handleGlobalKeyDown(event: KeyboardEvent): void {
@@ -452,6 +482,97 @@ onUnmounted(() => {
               </span>
             </li>
           </ul>
+          <div class="playground-diag-divider" aria-hidden="true" />
+          <div class="playground-diag-row">
+            <dt>AI Provider</dt>
+            <dd :title="intelligenceDiagnostics.activeProvider">
+              {{ intelligenceDiagnostics.activeProvider }}
+              <span class="playground-diag-row__sub">
+                ({{ intelligenceDiagnostics.providerMode }})
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Model / Conn</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="intelligenceDiagnostics.configurationNote ?? intelligenceDiagnostics.activeModel"
+            >
+              {{ intelligenceDiagnostics.activeModel }}
+              <span class="playground-diag-row__sub">
+                · {{ intelligenceDiagnostics.connectionStatus }}
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Context</dt>
+            <dd class="playground-diag-row__mono">
+              {{ intelligenceDiagnostics.contextMessageCount }} /
+              {{ intelligenceDiagnostics.totalConversationMessages }}
+              <span class="playground-diag-row__sub">
+                (win {{ intelligenceDiagnostics.contextWindowSize }})
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Req / Status</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="intelligenceDiagnostics.currentRequestId ?? 'none'"
+            >
+              {{ intelligenceDiagnostics.currentRequestId ?? 'none' }}
+              <span class="playground-diag-row__sub">
+                · {{ intelligenceDiagnostics.status
+                }}<template v-if="intelligenceDiagnostics.lastDurationMs !== null">
+                  ({{ intelligenceDiagnostics.lastDurationMs }}ms)</template
+                >
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Validation</dt>
+            <dd
+              class="playground-diag-row__cap"
+              :title="
+                intelligenceDiagnostics.validationNotes.length > 0
+                  ? intelligenceDiagnostics.validationNotes.join('; ')
+                  : intelligenceDiagnostics.validationStatus
+              "
+            >
+              {{ intelligenceDiagnostics.validationStatus }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Mood Coord</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="`${intelligenceDiagnostics.moodBeforeResponse ?? '—'} → ${
+                intelligenceDiagnostics.proposedEmotionalIntent ?? '—'
+              } → ${intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—'}`"
+            >
+              {{ intelligenceDiagnostics.moodBeforeResponse ?? '—' }} →
+              {{ intelligenceDiagnostics.proposedEmotionalIntent ?? '—' }} →
+              {{ intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Coord Event</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="intelligenceDiagnostics.coordinationNote ?? 'none'"
+            >
+              {{ intelligenceDiagnostics.triggeredCharacterEvent ?? 'none' }}
+            </dd>
+          </div>
+          <div v-if="intelligenceDiagnostics.lastError" class="playground-diag-row">
+            <dt>AI Error</dt>
+            <dd
+              class="playground-diag-row__error"
+              :title="intelligenceDiagnostics.lastError"
+            >
+              {{ intelligenceDiagnostics.lastError }}
+            </dd>
+          </div>
         </dl>
 
         <!-- Interactions -->
@@ -659,6 +780,92 @@ onUnmounted(() => {
               Thought
             </button>
           </div>
+        </div>
+
+        <!-- Companion Intelligence Controls -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Companion Intelligence</span>
+            <span class="playground-section__meta">
+              {{ intelligenceDiagnostics.providerMode === 'real' ? 'Proxy' : 'Mock' }}
+            </span>
+          </div>
+
+          <div class="playground-triggers playground-triggers--5">
+            <button
+              v-for="profile in PERSONALITY_PROFILES"
+              :key="profile.id"
+              type="button"
+              class="playground-action-btn"
+              :class="{ 'playground-action-btn--active': personalityId === profile.id }"
+              :title="profile.description"
+              @click="emit('select-personality', profile.id)"
+            >
+              {{ profile.name }}
+            </button>
+          </div>
+
+          <div class="playground-grid">
+            <button
+              type="button"
+              class="playground-action-btn"
+              :class="{
+                'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'mock',
+              }"
+              @click="emit('select-provider-mode', 'mock')"
+            >
+              Mock Provider
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :class="{
+                'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'real',
+              }"
+              @click="emit('select-provider-mode', 'real')"
+            >
+              Real Proxy
+            </button>
+          </div>
+
+          <div class="playground-triggers playground-triggers--4">
+            <button
+              v-for="size in CONTEXT_WINDOW_OPTIONS"
+              :key="size"
+              type="button"
+              class="playground-action-btn"
+              :class="{
+                'playground-action-btn--active':
+                  intelligenceDiagnostics.contextWindowSize === size,
+              }"
+              @click="emit('select-context-window', size)"
+            >
+              Win {{ size }}
+            </button>
+          </div>
+
+          <select
+            v-if="intelligenceDiagnostics.providerMode === 'mock'"
+            :value="mockFaultMode"
+            class="playground-select"
+            aria-label="Mock provider fault simulation"
+            @change="handleMockFaultChange"
+          >
+            <option
+              v-for="opt in MOCK_FAULT_OPTIONS"
+              :key="opt.value"
+              :value="opt.value"
+            >
+              {{ opt.label }}
+            </option>
+          </select>
+
+          <p
+            v-else-if="intelligenceDiagnostics.configurationNote"
+            class="playground-note"
+          >
+            {{ intelligenceDiagnostics.configurationNote }}
+          </p>
         </div>
 
         <!-- Test Messages -->
@@ -957,6 +1164,11 @@ onUnmounted(() => {
     justify-content: flex-end;
     gap: 8px;
   }
+
+  &__error {
+    color: $color-text-primary;
+    opacity: 0.9;
+  }
 }
 
 .playground-diag-divider {
@@ -1143,6 +1355,13 @@ onUnmounted(() => {
 .playground-select option {
   background-color: $color-bg-elevated;
   color: $color-text-primary;
+}
+
+.playground-note {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: $color-text-muted;
 }
 
 .playground-grid {
