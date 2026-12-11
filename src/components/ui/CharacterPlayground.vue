@@ -61,6 +61,7 @@ const emit = defineEmits<{
   (e: 'select-provider-mode', mode: AIProviderMode): void;
   (e: 'select-context-window', size: number): void;
   (e: 'select-mock-fault', mode: MockFaultMode): void;
+  (e: 'refresh-backend-health'): void;
   (e: 'send-test-message', text: string): void;
   (e: 'reset-default'): void;
 }>();
@@ -87,6 +88,7 @@ const MOCK_FAULT_OPTIONS: { value: MockFaultMode; label: string }[] = [
 const isOpen = ref(false);
 const showRecentRecords = ref(false);
 const showChatEvents = ref(false);
+const showResponseJson = ref(false);
 const selectedAutonomousId = ref<AutonomousActionId>('look-left');
 const customTestMessage = ref('');
 const isSimulatingHold = ref(false);
@@ -484,6 +486,43 @@ onUnmounted(() => {
           </ul>
           <div class="playground-diag-divider" aria-hidden="true" />
           <div class="playground-diag-row">
+            <dt>Backend</dt>
+            <dd class="playground-diag-row__inline">
+              <span
+                class="playground-diag-row__mono"
+                :title="intelligenceDiagnostics.backend.configurationNote"
+              >
+                {{
+                  intelligenceDiagnostics.backend.checking
+                    ? 'Checking…'
+                    : intelligenceDiagnostics.backend.reachable
+                      ? `Online · ${intelligenceDiagnostics.backend.apiVersion ?? 'v1'} (${intelligenceDiagnostics.backend.healthStatus})`
+                      : 'Unreachable'
+                }}
+              </span>
+              <button
+                type="button"
+                class="playground-section__reset"
+                :disabled="intelligenceDiagnostics.backend.checking"
+                @click="emit('refresh-backend-health')"
+              >
+                Check
+              </button>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Server Prov</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="intelligenceDiagnostics.backend.configurationNote"
+            >
+              {{ intelligenceDiagnostics.backend.activeProvider ?? '—' }}
+              <span class="playground-diag-row__sub">
+                · {{ intelligenceDiagnostics.backend.configured ? 'configured' : intelligenceDiagnostics.backend.configurationStatus }}
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
             <dt>AI Provider</dt>
             <dd :title="intelligenceDiagnostics.activeProvider">
               {{ intelligenceDiagnostics.activeProvider }}
@@ -505,6 +544,10 @@ onUnmounted(() => {
             </dd>
           </div>
           <div class="playground-diag-row">
+            <dt>Personality</dt>
+            <dd>{{ intelligenceDiagnostics.personalityProfile }}</dd>
+          </div>
+          <div class="playground-diag-row">
             <dt>Context</dt>
             <dd class="playground-diag-row__mono">
               {{ intelligenceDiagnostics.contextMessageCount }} /
@@ -514,19 +557,45 @@ onUnmounted(() => {
               </span>
             </dd>
           </div>
+          <div v-if="intelligenceDiagnostics.contextMetrics" class="playground-diag-row">
+            <dt>Ctx Layers</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="`Identity ${intelligenceDiagnostics.contextMetrics.identityChars}c · Emotion ${intelligenceDiagnostics.contextMetrics.emotionalContextChars}c · Chat ${intelligenceDiagnostics.contextMetrics.conversationChars}c · User ${intelligenceDiagnostics.contextMetrics.userContextChars}c (Total ${intelligenceDiagnostics.contextMetrics.totalPromptChars}c)`"
+            >
+              {{ intelligenceDiagnostics.contextMetrics.identityChars }}/{{
+                intelligenceDiagnostics.contextMetrics.emotionalContextChars
+              }}/{{ intelligenceDiagnostics.contextMetrics.conversationChars }}/{{
+                intelligenceDiagnostics.contextMetrics.userContextChars
+              }}c
+            </dd>
+          </div>
           <div class="playground-diag-row">
             <dt>Req / Status</dt>
             <dd
               class="playground-diag-row__mono"
-              :title="intelligenceDiagnostics.currentRequestId ?? 'none'"
+              :title="`${intelligenceDiagnostics.currentRequestId ?? 'none'} (chat ${
+                intelligenceDiagnostics.lastRequestConversationId ?? 'none'
+              })`"
             >
               {{ intelligenceDiagnostics.currentRequestId ?? 'none' }}
               <span class="playground-diag-row__sub">
                 · {{ intelligenceDiagnostics.status
-                }}<template v-if="intelligenceDiagnostics.lastDurationMs !== null">
+                }}<template v-if="intelligenceDiagnostics.lastResponseStatus !== null">
+                  [{{ intelligenceDiagnostics.lastResponseStatus }}]</template
+                ><template v-if="intelligenceDiagnostics.lastDurationMs !== null">
                   ({{ intelligenceDiagnostics.lastDurationMs }}ms)</template
                 >
               </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Req Chat ID</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="intelligenceDiagnostics.lastRequestConversationId ?? 'none'"
+            >
+              {{ intelligenceDiagnostics.lastRequestConversationId ?? 'none' }}
             </dd>
           </div>
           <div class="playground-diag-row">
@@ -543,6 +612,47 @@ onUnmounted(() => {
             </dd>
           </div>
           <div class="playground-diag-row">
+            <dt>Conv Intent</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="
+                intelligenceDiagnostics.lastConversationalIntentReason ??
+                intelligenceDiagnostics.lastConversationalIntent ??
+                'none'
+              "
+            >
+              {{ intelligenceDiagnostics.lastConversationalIntent ?? '—' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Parsed Msg</dt>
+            <dd :title="intelligenceDiagnostics.lastParsedMessage ?? 'none'">
+              {{ intelligenceDiagnostics.lastParsedMessage ?? '—' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Response JSON</dt>
+            <dd class="playground-diag-row__inline">
+              <span class="playground-diag-row__sub">
+                {{ intelligenceDiagnostics.lastNormalizedResponse ? 'Normalized' : 'None' }}
+              </span>
+              <button
+                v-if="intelligenceDiagnostics.lastNormalizedResponse"
+                type="button"
+                class="playground-section__reset"
+                :aria-expanded="showResponseJson"
+                @click="showResponseJson = !showResponseJson"
+              >
+                {{ showResponseJson ? 'Hide' : 'View' }}
+              </button>
+            </dd>
+          </div>
+          <pre
+            v-if="showResponseJson && intelligenceDiagnostics.lastNormalizedResponse"
+            class="playground-json"
+            aria-label="Normalized structured AI response JSON"
+          >{{ JSON.stringify(intelligenceDiagnostics.lastNormalizedResponse, null, 2) }}</pre>
+          <div class="playground-diag-row">
             <dt>Mood Coord</dt>
             <dd
               class="playground-diag-row__mono"
@@ -556,12 +666,44 @@ onUnmounted(() => {
             </dd>
           </div>
           <div class="playground-diag-row">
-            <dt>Coord Event</dt>
+            <dt>Decision</dt>
             <dd
-              class="playground-diag-row__mono"
+              class="playground-diag-row__mono playground-diag-row__cap"
               :title="intelligenceDiagnostics.coordinationNote ?? 'none'"
             >
-              {{ intelligenceDiagnostics.triggeredCharacterEvent ?? 'none' }}
+              {{ intelligenceDiagnostics.coordinationDecision ?? '—' }}
+              <span
+                v-if="intelligenceDiagnostics.finalStateAfterEvaluation"
+                class="playground-diag-row__sub"
+              >
+                · {{ intelligenceDiagnostics.finalStateAfterEvaluation }}
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Emitted Evts</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="
+                intelligenceDiagnostics.emittedCharacterEvents.length > 0
+                  ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
+                  : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
+              "
+            >
+              {{
+                intelligenceDiagnostics.emittedCharacterEvents.length > 0
+                  ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
+                  : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
+              }}
+            </dd>
+          </div>
+          <div v-if="intelligenceDiagnostics.lastErrorCode" class="playground-diag-row">
+            <dt>Error Code</dt>
+            <dd
+              class="playground-diag-row__mono playground-diag-row__error"
+              :title="intelligenceDiagnostics.lastError ?? intelligenceDiagnostics.lastErrorCode"
+            >
+              {{ intelligenceDiagnostics.lastErrorCode }}
             </dd>
           </div>
           <div v-if="intelligenceDiagnostics.lastError" class="playground-diag-row">
@@ -824,7 +966,7 @@ onUnmounted(() => {
               }"
               @click="emit('select-provider-mode', 'real')"
             >
-              Real Proxy
+              Real Backend
             </button>
           </div>
 
@@ -1234,6 +1376,22 @@ onUnmounted(() => {
     color: $color-text-muted;
     font-variant-numeric: tabular-nums;
   }
+}
+
+.playground-json {
+  margin: 4px 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  color: $color-text-primary;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.65rem;
+  line-height: 1.38;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .playground-mode-btn {

@@ -226,6 +226,7 @@ export type CharacterEvent =
       text: string;
       conversationId?: string;
       mood?: CharacterMood;
+      proposedIntensity?: number;
       intent?: ConversationIntent;
       emotionalTone?: InteractionOutcome;
       emotionalImpact?: number;

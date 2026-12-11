@@ -23,7 +23,7 @@ function deriveEmotionalTone(
   if (proposedMood && POSITIVE_MOODS.has(proposedMood)) {
     return 'positive';
   }
-  if (conversationalIntent === 'joke') {
+  if (conversationalIntent === 'joking') {
     return 'positive';
   }
   return 'neutral';
@@ -34,8 +34,13 @@ function selectPermittedReaction(
   conversationalIntent: ConversationalIntentType,
   intensity: number,
 ): ReactionVariant | undefined {
-  // Neutral factual answers without emotional intent should NOT trigger exaggerated reactions
-  if (!proposedMood && conversationalIntent === 'answer') {
+  // Neutral factual or casual answers without emotional intent should NOT trigger exaggerated reactions
+  if (
+    !proposedMood &&
+    (conversationalIntent === 'answering' ||
+      conversationalIntent === 'other' ||
+      conversationalIntent === 'follow_up')
+  ) {
     return undefined;
   }
 
@@ -58,39 +63,46 @@ function selectPermittedReaction(
     return intensity >= 0.55 ? 'bubbly-bounce' : 'joyful-hop';
   }
   if (proposedMood === 'happy') {
-    if (conversationalIntent === 'joke') {
+    if (conversationalIntent === 'joking') {
       return 'giggle-squish';
     }
     return intensity >= 0.5 ? 'joyful-hop' : undefined;
   }
-  if (proposedMood === 'curious' && conversationalIntent === 'question') {
+  if (
+    proposedMood === 'curious' &&
+    (conversationalIntent === 'asking_question' || conversationalIntent === 'follow_up')
+  ) {
     return 'curious-wiggle';
   }
-  if (conversationalIntent === 'support') {
+  if (conversationalIntent === 'comforting') {
     return 'gentle-sigh';
   }
   return undefined;
 }
 
 /**
- * Maps validated conversational intent onto existing Character Engine ConversationIntent
+ * Maps validated v2 conversational intent onto existing Character Engine ConversationIntent
  * so EmotionalContinuityEngine rules apply seamlessly without duplicate classifications.
  */
 export function mapToCharacterConversationIntent(
   conversationalIntent: ConversationalIntentType,
   tone: InteractionOutcome,
 ): ConversationIntent {
-  if (conversationalIntent === 'support') {
+  if (conversationalIntent === 'comforting') {
     return 'supportive';
   }
-  if (conversationalIntent === 'question' || conversationalIntent === 'suggestion') {
+  if (conversationalIntent === 'greeting') {
+    return 'greeting';
+  }
+  if (
+    conversationalIntent === 'asking_question' ||
+    conversationalIntent === 'follow_up' ||
+    conversationalIntent === 'answering'
+  ) {
     return 'question';
   }
-  if (tone === 'positive') {
+  if (tone === 'positive' || conversationalIntent === 'joking') {
     return 'positive';
-  }
-  if (conversationalIntent === 'answer') {
-    return 'question';
   }
   return 'casual';
 }
@@ -122,7 +134,7 @@ export function buildCoordinatedPayload(
     channel,
   } = params;
 
-  const proposedMood = validated.emotionalIntent?.mood;
+  const proposedMood = validated.emotionalIntent?.emotion ?? validated.emotionalIntent?.mood;
   const emotionalTone = deriveEmotionalTone(proposedMood, validated.conversationalIntent);
   const rawIntensity = validated.emotionalIntent?.intensity;
 
@@ -159,11 +171,14 @@ export function buildCoordinatedPayload(
     conversationId: originConversationId,
     channel,
     proposedMood,
+    proposedIntensity: rawIntensity,
+    proposedReason: validated.emotionalIntent?.reason,
     emotionalTone,
     emotionalImpact,
     reaction,
     speakingDurationMs: estimateSpeakingDurationMs(validated.message),
     conversationalIntent: validated.conversationalIntent,
+    conversationalIntentDetail: validated.normalizedResponse.conversationalIntent,
     applyToCharacter,
     skipReason,
   };

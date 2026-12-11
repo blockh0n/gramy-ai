@@ -4,6 +4,7 @@ import type {
   CharacterEmotionalSnapshot,
   CharacterIdentityContext,
   CompanionAIRequest,
+  ContextLayerMetrics,
   ContextMessageItem,
   ConversationWindowContext,
   GenerationConfig,
@@ -11,7 +12,7 @@ import type {
 } from '@/types/intelligence';
 import type { AppSettings } from '@/types/settings';
 import { getDominantPersonalityTrait } from '@/core/personalityEngine';
-import { buildPersonalityPrompt } from './personalityPromptBuilder';
+import { buildStructuredSystemPrompt } from './personalityPromptBuilder';
 
 export const DEFAULT_CONTEXT_WINDOW_SIZE = 10;
 export const DEFAULT_GENERATION_TIMEOUT_MS = 12_000;
@@ -27,6 +28,8 @@ export interface BuildContextParams {
   model: string;
   contextWindowSize?: number;
   timeoutMs?: number;
+  /** Message IDs from failed or cancelled turns to omit from prompt history */
+  excludedMessageIds?: ReadonlySet<string>;
 }
 
 /**
@@ -47,21 +50,51 @@ function inferConversationTopic(messages: readonly ContextMessageItem[]): string
 
 /**
  * Selects only the bounded recent message window from the active conversation.
+ * - Preserves chronological order and exact user/assistant roles.
+ * - Excludes failed/cancelled message IDs when supplied.
+ * - Avoids duplicate consecutive copies of the current user message at the window tail.
  * Complete history remains preserved in Conversation Workspace storage.
  */
 function buildConversationWindow(
   conversation: ChatSession,
   windowLimit: number,
+  currentUserMessage: string,
+  excludedMessageIds?: ReadonlySet<string>,
 ): ConversationWindowContext {
   const safeLimit = Math.max(2, Math.min(40, Math.round(windowLimit)));
   const totalMessageCount = conversation.messages.length;
-  const recentSlice = conversation.messages.slice(-safeLimit);
 
-  const messages: ContextMessageItem[] = recentSlice.map((msg) => ({
-    role: msg.role,
-    content: msg.content,
-    createdAt: msg.createdAt,
-  }));
+  const eligibleMessages =
+    excludedMessageIds && excludedMessageIds.size > 0
+      ? conversation.messages.filter((msg) => !excludedMessageIds.has(msg.id))
+      : conversation.messages;
+
+  const recentSlice = eligibleMessages.slice(-safeLimit);
+
+  const messages: ContextMessageItem[] = [];
+  for (const msg of recentSlice) {
+    const content = msg.content.trim();
+    if (!content) {
+      continue;
+    }
+    messages.push({
+      role: msg.role,
+      content,
+      createdAt: msg.createdAt,
+    });
+  }
+
+  // Collapse accidental duplicate trailing user message matching currentUserMessage
+  const trimmedCurrent = currentUserMessage.trim();
+  while (
+    messages.length >= 2 &&
+    messages[messages.length - 1].role === 'user' &&
+    messages[messages.length - 2].role === 'user' &&
+    messages[messages.length - 1].content === trimmedCurrent &&
+    messages[messages.length - 2].content === trimmedCurrent
+  ) {
+    messages.pop();
+  }
 
   return {
     conversationId: conversation.id,
@@ -72,10 +105,19 @@ function buildConversationWindow(
   };
 }
 
+function buildUserContextSection(userContext: UserRuntimeContext): string {
+  return [
+    `[Layer 4 — User Context]`,
+    `- Preferred language: ${userContext.language}`,
+    `- Interaction channel: ${userContext.channel}`,
+    `- Style: ${userContext.responseStyle} | Length: ${userContext.responseLength}`,
+  ].join('\n');
+}
+
 /**
  * Context Builder — prepares the 4-layer CompanionAIRequest strictly from:
  * Layer 1: Stable Character Identity & Personality
- * Layer 2: Live Character Emotional Snapshot (read-only from Character Engine)
+ * Layer 2: Live Character Emotional Snapshot & Interaction Boundaries (read-only from Character Engine)
  * Layer 3: Bounded window from ONLY the active conversation
  * Layer 4: Explicit current User runtime settings
  */
@@ -91,8 +133,10 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     model,
     contextWindowSize = DEFAULT_CONTEXT_WINDOW_SIZE,
     timeoutMs = DEFAULT_GENERATION_TIMEOUT_MS,
+    excludedMessageIds,
   } = params;
 
+  const trimmedUserMessage = userMessage.trim();
   const characterName = settings.general.characterName.trim() || 'Gramy';
   const dominantTrait = getDominantPersonalityTrait(personality.traits);
 
@@ -107,7 +151,12 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     responseLength: settings.assistant.responseLength,
   };
 
-  const conversationContext = buildConversationWindow(conversation, contextWindowSize);
+  const conversationContext = buildConversationWindow(
+    conversation,
+    contextWindowSize,
+    trimmedUserMessage,
+    excludedMessageIds,
+  );
 
   const userContext: UserRuntimeContext = {
     language: settings.general.language || 'English',
@@ -116,14 +165,32 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     channel,
   };
 
-  const systemPrompt = buildPersonalityPrompt(identity, emotionalSnapshot);
+  const structuredPrompt = buildStructuredSystemPrompt(identity, emotionalSnapshot);
+  const userContextSection = buildUserContextSection(userContext);
+  const systemPrompt = `${structuredPrompt.systemPrompt}\n\n${userContextSection}`;
+
+  const conversationChars = conversationContext.messages.reduce(
+    (sum, msg) => sum + msg.content.length,
+    0,
+  );
+
+  const contextMetrics: ContextLayerMetrics = {
+    identityChars: structuredPrompt.identityChars,
+    emotionalContextChars: structuredPrompt.emotionalContextChars,
+    conversationChars,
+    userContextChars: userContextSection.length,
+    totalPromptChars: systemPrompt.length + conversationChars,
+    includedMessageCount: conversationContext.messages.length,
+    totalConversationMessages: conversationContext.totalMessageCount,
+    windowLimit: conversationContext.windowLimit,
+  };
 
   const maxTokensByLength =
     settings.assistant.responseLength === 'short'
-      ? 120
+      ? 160
       : settings.assistant.responseLength === 'detailed'
-        ? 340
-        : 220;
+        ? 420
+        : 280;
 
   const generationConfig: GenerationConfig = {
     maxHistoryMessages: conversationContext.windowLimit,
@@ -135,12 +202,13 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
   return {
     requestId,
     conversationId: conversation.id,
-    userMessage: userMessage.trim(),
+    userMessage: trimmedUserMessage,
     systemPrompt,
     identity,
     emotionalSnapshot,
     conversationContext,
     userContext,
+    contextMetrics,
     model,
     generationConfig,
   };

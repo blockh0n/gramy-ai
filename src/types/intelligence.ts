@@ -3,10 +3,17 @@ import type {
   EmotionalRecoveryState,
   InteractionOutcome,
   InteractionRecord,
+  InteractionStage,
   PersonalityProfile,
   PersonalityTraits,
 } from './companion';
 import type { ResponseLength, ResponseStyle } from './settings';
+import type {
+  ConversationalIntentCategory,
+  NormalizedCompanionResponse,
+  StructuredConversationalIntent,
+  StructuredEmotionalIntent,
+} from '../../shared/companionResponseContract';
 
 export type ConversationStatus =
   | 'idle'
@@ -23,6 +30,7 @@ export type AIProviderConnectionStatus = 'ready' | 'unconfigured' | 'error';
 export type AIErrorCode =
   | 'NETWORK_ERROR'
   | 'PROVIDER_ERROR'
+  | 'INVALID_REQUEST'
   | 'INVALID_RESPONSE'
   | 'EMPTY_RESPONSE'
   | 'TIMEOUT'
@@ -39,15 +47,16 @@ export type MockFaultMode =
   | 'timeout'
   | 'rate-limit';
 
-export type ConversationalIntentType =
-  | 'answer'
-  | 'question'
-  | 'support'
-  | 'joke'
-  | 'reaction'
-  | 'suggestion';
+export type ConversationalIntentType = ConversationalIntentCategory;
 
 export type ResponseValidationStatus = 'idle' | 'valid' | 'sanitized' | 'invalid';
+
+export type CoordinationDecision =
+  | 'accepted'
+  | 'adapted'
+  | 'preserved'
+  | 'ignored'
+  | 'skipped';
 
 export class CompanionAIError extends Error {
   readonly code: AIErrorCode;
@@ -64,29 +73,20 @@ export class CompanionAIError extends Error {
   }
 }
 
-export interface ProposedEmotionalIntent {
-  mood?: CharacterMood;
-  /** Normalized proposed intensity (0..1) */
-  intensity?: number;
-  reason?: string;
-}
+export type ProposedEmotionalIntent = StructuredEmotionalIntent;
 
 /**
  * Structured AI response contract returned by any AIProvider implementation.
  * Emotional intent is strictly a proposal evaluated by the Character Engine.
  */
-export interface CompanionAIResponse {
-  message: string;
-  emotionalIntent?: ProposedEmotionalIntent;
-  conversationalIntent?: {
-    type: ConversationalIntentType;
-  };
-}
+export type CompanionAIResponse = NormalizedCompanionResponse;
 
 export interface ValidatedCompanionAIResponse {
   message: string;
   emotionalIntent: ProposedEmotionalIntent | null;
   conversationalIntent: ConversationalIntentType;
+  conversationalIntentReason?: string;
+  normalizedResponse: NormalizedCompanionResponse;
   validationStatus: Exclude<ResponseValidationStatus, 'idle' | 'invalid'>;
   validationNotes: string[];
 }
@@ -101,6 +101,14 @@ export interface CharacterIdentityContext {
   responseLength: ResponseLength;
 }
 
+export interface CharacterBoundarySnapshot {
+  tolerancePercent: number;
+  accumulatedStress: number;
+  stage: InteractionStage;
+  pettingRefused: boolean;
+  recoveryStatus: 'ready' | 'recovering' | 'cooling-down';
+}
+
 export interface CharacterEmotionalSnapshot {
   currentMood: CharacterMood;
   currentState: CharacterState;
@@ -111,6 +119,7 @@ export interface CharacterEmotionalSnapshot {
   emotionalIntensity: number;
   recoveryStatus: EmotionalRecoveryState;
   recentInteractions: readonly InteractionRecord[];
+  interactionBoundaries?: CharacterBoundarySnapshot;
 }
 
 export interface ContextMessageItem {
@@ -135,6 +144,17 @@ export interface UserRuntimeContext {
   channel: 'text' | 'voice';
 }
 
+export interface ContextLayerMetrics {
+  identityChars: number;
+  emotionalContextChars: number;
+  conversationChars: number;
+  userContextChars: number;
+  totalPromptChars: number;
+  includedMessageCount: number;
+  totalConversationMessages: number;
+  windowLimit: number;
+}
+
 export interface GenerationConfig {
   maxHistoryMessages: number;
   temperature: number;
@@ -151,6 +171,7 @@ export interface CompanionAIRequest {
   emotionalSnapshot: CharacterEmotionalSnapshot;
   conversationContext: ConversationWindowContext;
   userContext: UserRuntimeContext;
+  contextMetrics: ContextLayerMetrics;
   model: string;
   generationConfig: GenerationConfig;
 }
@@ -181,11 +202,14 @@ export interface CoordinatedCharacterPayload {
   conversationId: string;
   channel: 'text' | 'voice';
   proposedMood?: CharacterMood;
+  proposedIntensity?: number;
+  proposedReason?: string;
   emotionalTone: InteractionOutcome;
   emotionalImpact: number;
   reaction?: ReactionVariant;
   speakingDurationMs: number;
   conversationalIntent: ConversationalIntentType;
+  conversationalIntentDetail?: StructuredConversationalIntent;
   applyToCharacter: boolean;
   skipReason?: string;
 }
@@ -193,8 +217,12 @@ export interface CoordinatedCharacterPayload {
 export interface CharacterCoordinationResult {
   moodBefore: CharacterMood;
   proposedMood: CharacterMood | null;
+  proposedIntensity: number | null;
+  decision: CoordinationDecision;
   finalMood: CharacterMood;
+  finalState: CharacterState;
   triggeredEvent: string;
+  emittedEvents: string[];
   note: string;
 }
 
@@ -202,6 +230,7 @@ export interface FailedConversationRequest {
   requestId: string;
   conversationId: string;
   userMessage: string;
+  userMessageId?: string;
   channel: 'text' | 'voice';
   errorCode: AIErrorCode;
   errorMessage: string;
@@ -209,29 +238,58 @@ export interface FailedConversationRequest {
   timestamp: number;
 }
 
+export interface BackendHealthSnapshot {
+  reachable: boolean;
+  checking: boolean;
+  apiVersion: string | null;
+  healthStatus: 'ok' | 'degraded' | 'unreachable' | 'unknown';
+  activeProvider: string | null;
+  providerMode: AIProviderMode | null;
+  model: string | null;
+  configured: boolean;
+  configurationStatus: AIProviderConnectionStatus;
+  configurationNote: string;
+  checkedAt: number | null;
+}
+
 export interface CompanionIntelligenceDiagnostics {
+  // Backend Status
+  backend: BackendHealthSnapshot;
   // AI Configuration
   activeProvider: string;
   activeModel: string;
   providerMode: AIProviderMode;
   connectionStatus: AIProviderConnectionStatus;
   configurationNote: string | null;
-  // Conversation Diagnostics
+  // Context Diagnostics
+  personalityProfile: string;
   activeConversationId: string | null;
+  lastRequestConversationId: string | null;
   contextMessageCount: number;
   totalConversationMessages: number;
   contextWindowSize: number;
-  // Generation Diagnostics
+  contextMetrics: ContextLayerMetrics | null;
+  // AI Response Diagnostics (normalized, never raw provider internals)
+  lastNormalizedResponse: NormalizedCompanionResponse | null;
+  lastParsedMessage: string | null;
+  lastConversationalIntent: ConversationalIntentType | null;
+  lastConversationalIntentReason: string | null;
+  // Generation & Request Diagnostics
   currentRequestId: string | null;
   status: ConversationStatus;
   lastDurationMs: number | null;
+  lastResponseStatus: number | null;
+  lastErrorCode: AIErrorCode | null;
   validationStatus: ResponseValidationStatus;
   validationNotes: string[];
   lastError: string | null;
-  // Character Coordination
+  // Character Coordination Diagnostics
   moodBeforeResponse: CharacterMood | null;
   proposedEmotionalIntent: string | null;
+  coordinationDecision: CoordinationDecision | null;
   finalMoodAfterEvaluation: CharacterMood | null;
+  finalStateAfterEvaluation: CharacterState | null;
   triggeredCharacterEvent: string | null;
+  emittedCharacterEvents: string[];
   coordinationNote: string | null;
 }

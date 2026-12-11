@@ -498,6 +498,8 @@ export class EmotionalContinuityEngine {
     baseDecayMs?: number;
     conversationIntent?: ConversationIntent;
     emotionalTone?: InteractionOutcome;
+    proposedIntensity?: number;
+    interactionBoundaryActive?: boolean;
     isImmediateReaction?: boolean;
     traits?: PersonalityTraits;
   }): ContextualMoodResolution {
@@ -508,6 +510,8 @@ export class EmotionalContinuityEngine {
       baseDecayMs = 4500,
       conversationIntent,
       emotionalTone,
+      proposedIntensity,
+      interactionBoundaryActive = false,
       isImmediateReaction = false,
       traits,
     } = params;
@@ -515,7 +519,13 @@ export class EmotionalContinuityEngine {
     const comfort = this.context.comfort;
     const neg = this.context.negativeExperience;
     const pos = this.context.positiveExperience;
-    const calmFactor = 1.14 - (traits?.calm ?? this.calmTrait) * 0.24;
+    const calmTrait = traits?.calm ?? this.calmTrait;
+    const calmFactor = 1.14 - calmTrait * 0.24;
+    const hasBoundaryStress = interactionBoundaryActive || this.latestBoundaryStress >= 48;
+    const intensity =
+      proposedIntensity !== undefined && Number.isFinite(proposedIntensity)
+        ? clamp(proposedIntensity, 0, 1)
+        : undefined;
 
     let finalMood: CharacterMood = candidateMood;
     let softenedFromPositive = false;
@@ -534,7 +544,7 @@ export class EmotionalContinuityEngine {
       (source === 'petting' || source === 'interaction' || source === 'return') &&
       POSITIVE_MOODS.has(candidateMood)
     ) {
-      if (neg >= 60 || comfort <= 30) {
+      if (neg >= 60 || comfort <= 30 || hasBoundaryStress) {
         finalMood = 'uncomfortable';
         softenedFromPositive = true;
         transitionReason = `${currentMood} → uncomfortable (still cautious)`;
@@ -547,39 +557,93 @@ export class EmotionalContinuityEngine {
         transitionReason = `${currentMood} → excited (playful streak)`;
       }
     }
-    // 3. Conversation continuity: AI / demo engine proposes, Character Engine adapts to emotional context
+    // 3. Conversation continuity: AI proposes, Character Engine evaluates against
+    //    current Mood, Personality, Emotional Continuity, Recent Interactions, and Interaction Boundaries
     else if (source === 'conversation') {
       if (emotionalTone === 'negative' || NEGATIVE_MOODS.has(candidateMood)) {
-        // Negative conversational remarks lower comfort; calm/high-comfort Gramy starts at uncomfortable before annoyed
-        if (candidateMood === 'annoyed' && comfort >= 64 && neg < 42) {
+        // High-comfort calm Gramy starts cautiously at uncomfortable before annoyed on mild/moderate remarks
+        if (
+          candidateMood === 'annoyed' &&
+          comfort >= 64 &&
+          neg < 42 &&
+          !hasBoundaryStress &&
+          (intensity === undefined || intensity < 0.85)
+        ) {
           finalMood = 'uncomfortable';
           transitionReason = `${currentMood} → uncomfortable (cautious reaction to sharp words)`;
+        } else if (
+          (neg >= 48 || hasBoundaryStress) &&
+          (candidateMood === 'uncomfortable' || candidateMood === 'annoyed') &&
+          (intensity ?? 0.65) >= 0.7
+        ) {
+          finalMood = neg >= 68 || this.latestBoundaryStress >= 72 ? 'upset' : 'annoyed';
+          transitionReason = `${currentMood} → ${finalMood} (compounded discomfort)`;
         } else {
           finalMood = candidateMood;
           transitionReason = `${currentMood} → ${finalMood} (emotional response to chat)`;
         }
-      } else if (conversationIntent === 'question' || conversationIntent === 'casual') {
-        // Neutral questions do not erase an existing negative or strong warm emotional context
-        if (neg >= 44 || comfort <= 42) {
-          finalMood = neg >= 62 ? 'uncomfortable' : 'neutral';
-          transitionReason = `Reserved reply (comfort ${Math.round(comfort)}%)`;
-        } else if (POSITIVE_MOODS.has(currentMood) && candidateMood === 'curious' && pos >= 48) {
+      } else if (emotionalTone === 'positive' || POSITIVE_MOODS.has(candidateMood)) {
+        // Positive AI proposals cannot erase accumulated negative experience or bypass active boundaries
+        if (
+          hasBoundaryStress ||
+          neg >= 55 ||
+          comfort <= 34 ||
+          currentMood === 'upset' ||
+          currentMood === 'annoyed'
+        ) {
+          if (this.latestBoundaryStress >= 68 || neg >= 68 || comfort <= 28) {
+            finalMood = 'uncomfortable';
+            softenedFromPositive = true;
+            transitionReason = `${currentMood} → uncomfortable (boundary/discomfort still active)`;
+          } else {
+            finalMood = 'neutral';
+            softenedFromPositive = true;
+            transitionReason = `${currentMood} → neutral (soothed gradually from discomfort)`;
+          }
+        } else if (neg >= 32 || comfort <= 48 || currentMood === 'uncomfortable') {
+          finalMood = 'curious';
+          softenedFromPositive = true;
+          transitionReason = `${currentMood} → curious (gradually warming up)`;
+        } else if (intensity !== undefined && intensity < 0.25 && currentMood !== 'neutral') {
+          finalMood = currentMood;
+          transitionReason = `Preserved ${currentMood} (low-intensity ${candidateMood})`;
+        } else if (
+          candidateMood === 'excited' &&
+          calmTrait >= 0.88 &&
+          (intensity ?? 0.5) < 0.72
+        ) {
           finalMood = 'happy';
+          transitionReason = `${currentMood} → happy (tempered by calm personality)`;
         }
       } else if (conversationIntent === 'supportive') {
         // Empathetic reaction; preserves calm warmth without jarring jumps
-        finalMood = neg >= 55 ? 'uncomfortable' : 'neutral';
+        finalMood = neg >= 55 || hasBoundaryStress ? 'uncomfortable' : 'neutral';
         transitionReason = 'Empathetic conversation';
-      } else if (emotionalTone === 'positive' || POSITIVE_MOODS.has(candidateMood)) {
-        if (neg >= 58 || comfort <= 32) {
-          finalMood = 'neutral';
-          softenedFromPositive = true;
-          transitionReason = `${currentMood} → neutral (soothed by chat)`;
-        } else if (neg >= 32 || comfort <= 48) {
-          finalMood = 'curious';
-          softenedFromPositive = true;
-          transitionReason = `${currentMood} → curious (warming up)`;
+      } else if (conversationIntent === 'question' || conversationIntent === 'casual') {
+        // Neutral questions do not erase an existing negative or strong warm emotional context
+        if (hasBoundaryStress || neg >= 44 || comfort <= 42) {
+          finalMood =
+            neg >= 62 || this.latestBoundaryStress >= 65 ? 'uncomfortable' : 'neutral';
+          transitionReason = `Reserved reply (comfort ${Math.round(comfort)}%)`;
+        } else if (POSITIVE_MOODS.has(currentMood) && candidateMood === 'curious' && pos >= 48) {
+          finalMood = 'happy';
+        } else if (
+          intensity !== undefined &&
+          intensity < 0.25 &&
+          currentMood !== 'neutral' &&
+          (neg >= 35 || pos >= 45)
+        ) {
+          finalMood = currentMood;
+          transitionReason = `Preserved ${currentMood} (subtle ${candidateMood})`;
         }
+      } else if (
+        intensity !== undefined &&
+        intensity < 0.25 &&
+        currentMood !== 'neutral' &&
+        (neg >= 35 || pos >= 45)
+      ) {
+        finalMood = currentMood;
+        transitionReason = `Preserved ${currentMood} (low-intensity ${candidateMood})`;
       }
     }
     // 4. Autonomous actions must never randomly overwrite negative or active positive moods

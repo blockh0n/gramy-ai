@@ -131,15 +131,15 @@ function extractPriorAssistantMessage(request: CompanionAIRequest): string | nul
 
 /**
  * Deterministic Mock Companion AI Provider.
- * Implements the exact same AIProvider contract as a real backend-proxied model,
- * adapting replies to active Personality, live Emotional Snapshot, and active
- * Conversation Window while supporting fault injection for resilient testing.
+ * Implements the exact same AIProvider contract as the real backend-proxied Gemini model,
+ * emitting v2 structured responses adapted to active Personality, live Emotional Snapshot,
+ * and active Conversation Window while supporting fault injection for resilient testing.
  */
 export class MockCompanionAIProvider implements AIProvider {
   readonly id = 'gramy-mock-provider';
   readonly name = 'Gramy Mock Intelligence';
   readonly mode = 'mock' as const;
-  readonly model = 'gramy-mock-v1';
+  readonly model = 'gramy-mock-v2';
   readonly connectionStatus = 'ready' as const;
   readonly supportsStreaming = false;
   readonly configurationNote =
@@ -193,7 +193,7 @@ export class MockCompanionAIProvider implements AIProvider {
           true,
         );
       case 'invalid-json':
-        return '{ "message": "Malformed payload", "emotionalIntent": ';
+        return '{"corrupted_payload": [unterminated';
       case 'empty':
         return { message: '   ' };
       default:
@@ -208,12 +208,16 @@ export class MockCompanionAIProvider implements AIProvider {
     const lower = input.toLowerCase();
     const { characterName, dominantTrait, responseStyle, responseLength } = request.identity;
     const emo = request.emotionalSnapshot;
+    const boundaryStressed =
+      Boolean(emo.interactionBoundaries?.pettingRefused) ||
+      (emo.interactionBoundaries?.accumulatedStress ?? 0) >= 48;
     const isUnsettled =
       emo.currentMood === 'annoyed' ||
       emo.currentMood === 'upset' ||
       emo.currentMood === 'uncomfortable' ||
       emo.negativeExperience >= 34 ||
-      emo.comfort <= 44;
+      emo.comfort <= 44 ||
+      boundaryStressed;
     const isWarm =
       !isUnsettled &&
       (emo.currentMood === 'happy' ||
@@ -235,7 +239,7 @@ export class MockCompanionAIProvider implements AIProvider {
       };
       return {
         message: byTrait[dominantTrait],
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Neutral factual time answer' },
       };
     }
 
@@ -247,7 +251,7 @@ export class MockCompanionAIProvider implements AIProvider {
       });
       return {
         message: `Today is ${today}.`,
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Neutral factual date answer' },
       };
     }
 
@@ -255,7 +259,29 @@ export class MockCompanionAIProvider implements AIProvider {
     if (mathResult) {
       return {
         message: mathResult,
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Neutral arithmetic answer' },
+      };
+    }
+
+    // --- Farewell / Ending conversation ---
+    if (/^(bye|goodbye|see\s+you|good\s*night|talk\s+later|catch\s+you\s+later|gotta\s+go)\b/i.test(lower)) {
+      const byeByTrait: Record<TraitKey, string> = {
+        curious: 'See you soon! Come back anytime with whatever new curiosity pops up.',
+        friendly: 'Take good care of yourself—I will be right here whenever you want to chat again!',
+        playful: 'Catch you on the next breeze! Do not be a stranger.',
+        calm: 'Rest well. I will be here quietly whenever you return.',
+      };
+      return {
+        message: shapeByLengthAndStyle(byeByTrait[dominantTrait], dominantTrait, responseStyle, responseLength, false),
+        emotionalIntent: isUnsettled
+          ? undefined
+          : {
+              emotion: 'happy',
+              mood: 'happy',
+              intensity: 0.34,
+              reason: 'Warm farewell',
+            },
+        conversationalIntent: { type: 'ending_conversation', reason: 'User said goodbye' },
       };
     }
 
@@ -285,14 +311,16 @@ export class MockCompanionAIProvider implements AIProvider {
       };
       const pool = negativeByTrait[dominantTrait];
       const base = pool[deterministicIndex(seed, pool.length)];
+      const proposed = emo.negativeExperience >= 30 ? 'annoyed' : 'uncomfortable';
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
-          mood: emo.negativeExperience >= 30 ? 'annoyed' : 'uncomfortable',
+          emotion: proposed,
+          mood: proposed,
           intensity: 0.74,
           reason: 'User directed unkind words toward companion',
         },
-        conversationalIntent: { type: 'reaction' },
+        conversationalIntent: { type: 'reacting', reason: 'Responding to sharp user remark' },
       };
     }
 
@@ -323,14 +351,16 @@ export class MockCompanionAIProvider implements AIProvider {
         };
         const pool = unsettledByTrait[dominantTrait];
         const base = pool[deterministicIndex(seed, pool.length)];
+        const proposed = emo.negativeExperience >= 52 || boundaryStressed ? 'uncomfortable' : 'neutral';
         return {
           message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
           emotionalIntent: {
-            mood: emo.negativeExperience >= 52 ? 'uncomfortable' : 'neutral',
+            emotion: proposed,
+            mood: proposed,
             intensity: 0.35,
             reason: 'Acknowledging lingering discomfort honestly while easing calmly',
           },
-          conversationalIntent: { type: 'answer' },
+          conversationalIntent: { type: 'answering', reason: 'Honest check-in reflecting continuity' },
         };
       }
 
@@ -357,14 +387,16 @@ export class MockCompanionAIProvider implements AIProvider {
         ],
       };
       const base = feelingByTrait[dominantTrait][0];
+      const proposed = dominantTrait === 'curious' ? 'curious' : 'happy';
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
-          mood: dominantTrait === 'curious' ? 'curious' : 'happy',
+          emotion: proposed,
+          mood: proposed,
           intensity: 0.45,
           reason: 'Warm check-in from user',
         },
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Responding to user check-in' },
       };
     }
 
@@ -380,11 +412,12 @@ export class MockCompanionAIProvider implements AIProvider {
       return {
         message: shapeByLengthAndStyle(msg, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
+          emotion: 'curious',
           mood: 'curious',
           intensity: 0.3,
           reason: 'Recalling active conversation context',
         },
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Recalling active chat context' },
       };
     }
 
@@ -405,11 +438,12 @@ export class MockCompanionAIProvider implements AIProvider {
           false,
         ),
         emotionalIntent: {
+          emotion: 'curious',
           mood: 'curious',
           intensity: 0.38,
           reason: 'Continuing active conversation thread',
         },
-        conversationalIntent: { type: 'question' },
+        conversationalIntent: { type: 'follow_up', reason: 'Continuing active thread' },
       };
     }
 
@@ -430,11 +464,12 @@ export class MockCompanionAIProvider implements AIProvider {
           false,
         ),
         emotionalIntent: {
+          emotion: 'curious',
           mood: 'curious',
           intensity: 0.32,
           reason: 'Introducing self',
         },
-        conversationalIntent: { type: 'answer' },
+        conversationalIntent: { type: 'answering', reason: 'Introducing companion identity' },
       };
     }
 
@@ -446,14 +481,16 @@ export class MockCompanionAIProvider implements AIProvider {
         'My forecast for today is calm with a 100% chance of good company.',
       ];
       const base = jokes[deterministicIndex(seed, jokes.length)];
+      const proposed = dominantTrait === 'playful' ? 'excited' : 'happy';
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
-          mood: dominantTrait === 'playful' ? 'excited' : 'happy',
+          emotion: proposed,
+          mood: proposed,
           intensity: 0.56,
           reason: 'Sharing light humor',
         },
-        conversationalIntent: { type: 'joke' },
+        conversationalIntent: { type: 'joking', reason: 'Telling a light cloud joke' },
       };
     }
 
@@ -474,11 +511,12 @@ export class MockCompanionAIProvider implements AIProvider {
           false,
         ),
         emotionalIntent: {
+          emotion: 'shy',
           mood: 'shy',
           intensity: 0.62,
           reason: 'Received affectionate compliment',
         },
-        conversationalIntent: { type: 'reaction' },
+        conversationalIntent: { type: 'reacting', reason: 'Reacting warmly to compliment' },
       };
     }
 
@@ -511,11 +549,12 @@ export class MockCompanionAIProvider implements AIProvider {
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
+          emotion: 'neutral',
           mood: 'neutral',
           intensity: 0.42,
           reason: 'Responding gently with empathy',
         },
-        conversationalIntent: { type: 'support' },
+        conversationalIntent: { type: 'comforting', reason: 'Offering calm emotional support' },
       };
     }
 
@@ -545,14 +584,16 @@ export class MockCompanionAIProvider implements AIProvider {
       };
       const pool = posByTrait[dominantTrait];
       const base = pool[deterministicIndex(seed, pool.length)];
+      const proposed = dominantTrait === 'playful' ? 'excited' : 'happy';
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
-          mood: dominantTrait === 'playful' ? 'excited' : 'happy',
+          emotion: proposed,
+          mood: proposed,
           intensity: 0.65,
           reason: 'Sharing user enthusiasm and positive moment',
         },
-        conversationalIntent: { type: 'reaction' },
+        conversationalIntent: { type: 'reacting', reason: 'Celebrating positive user moment' },
       };
     }
 
@@ -570,11 +611,12 @@ export class MockCompanionAIProvider implements AIProvider {
             false,
           ),
           emotionalIntent: {
+            emotion: 'neutral',
             mood: 'neutral',
             intensity: 0.25,
             reason: 'Cautious greeting while recovering',
           },
-          conversationalIntent: { type: 'reaction' },
+          conversationalIntent: { type: 'greeting', reason: 'Cautious greeting during recovery' },
         };
       }
       const greetByTrait: Record<TraitKey, string> = {
@@ -592,11 +634,12 @@ export class MockCompanionAIProvider implements AIProvider {
           false,
         ),
         emotionalIntent: {
+          emotion: 'happy',
           mood: 'happy',
           intensity: 0.42,
           reason: 'Friendly greeting',
         },
-        conversationalIntent: { type: 'reaction' },
+        conversationalIntent: { type: 'greeting', reason: 'Welcoming user greeting' },
       };
     }
 
@@ -621,11 +664,12 @@ export class MockCompanionAIProvider implements AIProvider {
           false,
         ),
         emotionalIntent: {
+          emotion: 'curious',
           mood: 'curious',
           intensity: 0.36,
           reason: 'Engaged in collaborative planning',
         },
-        conversationalIntent: { type: 'suggestion' },
+        conversationalIntent: { type: 'follow_up', reason: 'Collaborative planning prompt' },
       };
     }
 
@@ -654,11 +698,12 @@ export class MockCompanionAIProvider implements AIProvider {
       return {
         message: shapeByLengthAndStyle(base, dominantTrait, responseStyle, responseLength, false),
         emotionalIntent: {
+          emotion: 'curious',
           mood: 'curious',
           intensity: 0.3,
           reason: 'Considering user question',
         },
-        conversationalIntent: { type: 'question' },
+        conversationalIntent: { type: 'asking_question', reason: 'Clarifying user question' },
       };
     }
 
@@ -710,9 +755,17 @@ export class MockCompanionAIProvider implements AIProvider {
       // Keep general conversational turns gentle (no exaggerated mood spikes)
       emotionalIntent:
         dominantTrait === 'curious'
-          ? { mood: 'curious', intensity: 0.24, reason: 'Engaged conversational follow-up' }
+          ? {
+              emotion: 'curious',
+              mood: 'curious',
+              intensity: 0.24,
+              reason: 'Engaged conversational follow-up',
+            }
           : undefined,
-      conversationalIntent: { type: 'answer' },
+      conversationalIntent: {
+        type: hasHistory ? 'follow_up' : 'other',
+        reason: hasHistory ? 'Continuing conversation thread' : 'General conversational reply',
+      },
     };
   }
 }

@@ -488,6 +488,7 @@ onUnmounted(() => {
       @select-provider-mode="intelligence.setProviderMode"
       @select-context-window="intelligence.setContextWindowSize"
       @select-mock-fault="intelligence.setMockFaultMode"
+      @refresh-backend-health="intelligence.refreshBackendHealth"
       @send-test-message="handleSubmitMessage"
       @reset-default="character.resetToDefault"
     />

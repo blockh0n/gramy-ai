@@ -41,6 +41,7 @@ import type {
   CharacterCoordinationResult,
   CharacterEmotionalSnapshot,
   CoordinatedCharacterPayload,
+  CoordinationDecision,
 } from '@/types/intelligence';
 import type { ConversationWorkspaceController } from './useConversations';
 import {
@@ -372,6 +373,8 @@ export function useCharacter(
   let lastPokeAt = 0;
   let lastFaceReactionAt = 0;
   let keystrokeTimestamps: number[] = [];
+  let lastAssistantMoodResolution: ContextualMoodResolution | null = null;
+  let lastAssistantEmittedEvents: string[] = [];
 
   let reactionTimer: ReturnType<typeof setTimeout> | null = null;
   let petActiveClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -555,6 +558,8 @@ export function useCharacter(
     baseDecayMs?: number;
     conversationIntent?: ConversationIntent;
     emotionalTone?: InteractionOutcome;
+    proposedIntensity?: number;
+    interactionBoundaryActive?: boolean;
     isImmediateReaction?: boolean;
   }): ContextualMoodResolution | null {
     if (!isAutoMoodAllowed()) {
@@ -1436,6 +1441,8 @@ export function useCharacter(
         const tone = event.emotionalTone ?? 'neutral';
         const impact = event.emotionalImpact ?? 0.32;
         const shouldPreserveNeutralMood = Boolean(event.preserveMoodIfUnset && !event.mood);
+        const emittedEvents: string[] = ['ASSISTANT_RESPONSE'];
+        const prevMood = mood.value;
 
         // Only record meaningful emotional impact; calm factual turns gently log neutral chat without shifting mood
         continuityEngine.recordInteraction({
@@ -1453,26 +1460,53 @@ export function useCharacter(
           priority: SPEECH_PRIORITY.conversation,
           conversationId: targetConversationId ?? null,
         });
+        if (showedBubble) {
+          emittedEvents.push('SPEECH_BUBBLE');
+        }
 
+        let resolvedMood: ContextualMoodResolution | null = null;
         if (!shouldPreserveNeutralMood) {
           const candidateMood = event.mood ?? decision?.mood;
           if (candidateMood) {
-            applyContextualMood({
+            const boundaryDiag = boundaryController.getDiagnostics();
+            resolvedMood = applyContextualMood({
               candidateMood,
               source: 'conversation',
               baseDecayMs: decision?.moodDecayMs ?? 6000,
               conversationIntent: event.intent,
               emotionalTone: tone,
+              proposedIntensity: event.proposedIntensity,
+              interactionBoundaryActive:
+                boundaryDiag.pettingRefused || boundaryDiag.accumulatedStress >= 48,
             });
+            if (mood.value !== prevMood) {
+              emittedEvents.push(`MOOD:${prevMood}->${mood.value}`);
+            }
           }
         }
+        lastAssistantMoodResolution = resolvedMood;
 
-        if (event.reaction && channel === 'text') {
-          triggerVisualReaction(event.reaction);
+        let effectiveReaction = event.reaction;
+        if (
+          resolvedMood?.softenedFromPositive &&
+          effectiveReaction &&
+          (effectiveReaction === 'joyful-hop' ||
+            effectiveReaction === 'bubbly-bounce' ||
+            effectiveReaction === 'giggle-squish' ||
+            effectiveReaction === 'pet-nuzzle' ||
+            effectiveReaction === 'shy-tuck')
+        ) {
+          effectiveReaction = resolvedMood.mood === 'uncomfortable' ? undefined : 'gentle-sigh';
+        }
+
+        if (effectiveReaction && channel === 'text') {
+          triggerVisualReaction(effectiveReaction);
+          emittedEvents.push(`REACTION:${effectiveReaction}`);
         }
 
         if (pinnedState.value === null) {
           setState('speaking');
+          emittedEvents.push('STATE:speaking');
           // When speech bubbles are suppressed (sidebar open), run speaking animation cleanly and settle on timer
           if (!showedBubble && channel === 'text') {
             speechDismissTimer = clearTimer(speechDismissTimer);
@@ -1485,6 +1519,7 @@ export function useCharacter(
             }, fallbackDuration);
           }
         }
+        lastAssistantEmittedEvents = emittedEvents;
         return;
       }
 
@@ -1867,6 +1902,7 @@ export function useCharacter(
   function getEmotionalSnapshot(): CharacterEmotionalSnapshot {
     const ctx = continuityEngine.getContext();
     const diag = continuityEngine.getDiagnostics();
+    const boundaryDiag = boundaryController.getDiagnostics();
     const intensity = clamp(
       Math.max(ctx.negativeExperience, ctx.positiveExperience, Math.abs(ctx.comfort - 72) * 1.4) /
         100,
@@ -1882,6 +1918,13 @@ export function useCharacter(
       emotionalIntensity: Number(intensity.toFixed(2)),
       recoveryStatus: diag.recoveryStatus,
       recentInteractions: ctx.recentInteractions,
+      interactionBoundaries: {
+        tolerancePercent: boundaryDiag.tolerancePercent,
+        accumulatedStress: boundaryDiag.accumulatedStress,
+        stage: boundaryDiag.stage,
+        pettingRefused: boundaryDiag.pettingRefused,
+        recoveryStatus: boundaryDiag.recoveryStatus,
+      },
     };
   }
 
@@ -1951,12 +1994,15 @@ export function useCharacter(
     );
 
     reactionTimer = clearTimer(reactionTimer);
+    lastAssistantMoodResolution = null;
+    lastAssistantEmittedEvents = [];
 
     dispatchEvent({
       type: 'ASSISTANT_RESPONSE',
       text: payload.text,
       conversationId: payload.conversationId,
       mood: payload.proposedMood,
+      proposedIntensity: payload.proposedIntensity,
       intent: mappedIntent,
       emotionalTone: payload.emotionalTone,
       emotionalImpact: payload.emotionalImpact,
@@ -1968,20 +2014,47 @@ export function useCharacter(
     });
 
     const finalMood = mood.value;
+    const finalState = state.value;
+    const resolution = lastAssistantMoodResolution as ContextualMoodResolution | null;
+
+    let decision: CoordinationDecision;
     let note: string;
+
     if (payload.proposedMood === undefined) {
+      decision = 'preserved';
       note = `Neutral turn preserved ${finalMood} mood`;
+    } else if (!isAutoMoodAllowed()) {
+      decision = 'ignored';
+      note = `Ignored proposed ${payload.proposedMood} (${
+        pinnedMood.value !== null ? 'mood pinned' : 'auto-mood disabled'
+      })`;
     } else if (finalMood === payload.proposedMood) {
+      decision = 'accepted';
       note = `Accepted proposed ${payload.proposedMood}`;
+    } else if (
+      finalMood === moodBefore &&
+      payload.proposedIntensity !== undefined &&
+      payload.proposedIntensity < 0.25
+    ) {
+      decision = 'preserved';
+      note = resolution?.transitionReason ?? `Preserved ${finalMood} (low-intensity ${payload.proposedMood})`;
     } else {
-      note = `Continuity adapted ${payload.proposedMood} → ${finalMood}`;
+      decision = 'adapted';
+      note = resolution?.transitionReason ?? `Continuity adapted ${payload.proposedMood} → ${finalMood}`;
     }
 
     return {
       moodBefore,
       proposedMood: payload.proposedMood ?? null,
+      proposedIntensity: payload.proposedIntensity ?? null,
+      decision,
       finalMood,
+      finalState,
       triggeredEvent: 'ASSISTANT_RESPONSE',
+      emittedEvents:
+        lastAssistantEmittedEvents.length > 0
+          ? [...lastAssistantEmittedEvents]
+          : ['ASSISTANT_RESPONSE'],
       note,
     };
   }

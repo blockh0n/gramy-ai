@@ -1,0 +1,225 @@
+import {
+  REQUEST_LIMITS,
+  type CompanionApiCharacterContext,
+  type CompanionApiGenerationOptions,
+  type CompanionApiMessage,
+  type CompanionApiRequestPayload,
+} from '../shared/companionApi.ts';
+import { BackendApiError } from './errors.ts';
+
+const SAFE_ID_PATTERN = /^[a-zA-Z0-9._:-]+$/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function reject(message: string): never {
+  throw new BackendApiError('INVALID_REQUEST', message, 400, false);
+}
+
+function validateId(value: unknown, fieldName: string): string {
+  if (typeof value !== 'string') {
+    reject(`"${fieldName}" must be a non-empty string.`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > REQUEST_LIMITS.maxIdLength) {
+    reject(`"${fieldName}" must be between 1 and ${REQUEST_LIMITS.maxIdLength} characters.`);
+  }
+  if (!SAFE_ID_PATTERN.test(trimmed)) {
+    reject(`"${fieldName}" contains unsupported characters.`);
+  }
+  return trimmed;
+}
+
+function validateMessages(rawMessages: unknown): CompanionApiMessage[] {
+  if (!Array.isArray(rawMessages)) {
+    reject('"messages" must be an array.');
+  }
+  if (rawMessages.length > REQUEST_LIMITS.maxMessages) {
+    reject(`"messages" cannot exceed ${REQUEST_LIMITS.maxMessages} entries.`);
+  }
+
+  const sanitized: CompanionApiMessage[] = [];
+  for (let i = 0; i < rawMessages.length; i += 1) {
+    const item = rawMessages[i];
+    if (!isPlainObject(item)) {
+      reject(`"messages[${i}]" must be an object.`);
+    }
+    const role = item.role;
+    if (role !== 'user' && role !== 'assistant') {
+      reject(`"messages[${i}].role" must be "user" or "assistant".`);
+    }
+    if (typeof item.content !== 'string') {
+      reject(`"messages[${i}].content" must be a string.`);
+    }
+    const content = item.content.trim();
+    if (!content) {
+      reject(`"messages[${i}].content" cannot be empty.`);
+    }
+    if (content.length > REQUEST_LIMITS.maxMessageLength) {
+      reject(
+        `"messages[${i}].content" exceeds the ${REQUEST_LIMITS.maxMessageLength} character limit.`,
+      );
+    }
+
+    let createdAt: number | undefined;
+    if (item.createdAt !== undefined) {
+      if (typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)) {
+        reject(`"messages[${i}].createdAt" must be a finite number when provided.`);
+      }
+      createdAt = item.createdAt;
+    }
+
+    sanitized.push({
+      role,
+      content,
+      ...(createdAt !== undefined ? { createdAt } : {}),
+    });
+  }
+
+  return sanitized;
+}
+
+function validateCharacterContext(rawContext: unknown): CompanionApiCharacterContext {
+  if (!isPlainObject(rawContext)) {
+    reject('"characterContext" must be an object.');
+  }
+
+  const serializedSize = Buffer.byteLength(JSON.stringify(rawContext), 'utf8');
+  if (serializedSize > REQUEST_LIMITS.maxCharacterContextBytes) {
+    reject(
+      `"characterContext" exceeds the ${REQUEST_LIMITS.maxCharacterContextBytes} byte limit.`,
+    );
+  }
+
+  if (typeof rawContext.personality !== 'string' || !rawContext.personality.trim()) {
+    reject('"characterContext.personality" must be a non-empty string.');
+  }
+  if (typeof rawContext.mood !== 'string' || !rawContext.mood.trim()) {
+    reject('"characterContext.mood" must be a non-empty string.');
+  }
+
+  let state: string | undefined;
+  if (rawContext.state !== undefined) {
+    if (typeof rawContext.state !== 'string' || rawContext.state.trim().length > 64) {
+      reject('"characterContext.state" must be a short string when provided.');
+    }
+    state = rawContext.state.trim();
+  }
+
+  let characterName: string | undefined;
+  if (rawContext.characterName !== undefined) {
+    if (
+      typeof rawContext.characterName !== 'string' ||
+      rawContext.characterName.trim().length > 64
+    ) {
+      reject('"characterContext.characterName" must be a short string when provided.');
+    }
+    characterName = rawContext.characterName.trim();
+  }
+
+  let emotionalContext: Record<string, unknown> | undefined;
+  if (rawContext.emotionalContext !== undefined) {
+    if (!isPlainObject(rawContext.emotionalContext)) {
+      reject('"characterContext.emotionalContext" must be an object when provided.');
+    }
+    emotionalContext = rawContext.emotionalContext;
+  }
+
+  return {
+    ...(characterName ? { characterName } : {}),
+    personality: rawContext.personality.trim().slice(0, 64),
+    mood: rawContext.mood.trim().slice(0, 64),
+    ...(state ? { state } : {}),
+    ...(emotionalContext ? { emotionalContext } : {}),
+  };
+}
+
+function validateOptions(rawOptions: unknown): CompanionApiGenerationOptions | undefined {
+  if (rawOptions === undefined) {
+    return undefined;
+  }
+  if (!isPlainObject(rawOptions)) {
+    reject('"options" must be an object when provided.');
+  }
+
+  const validated: CompanionApiGenerationOptions = {};
+
+  if (rawOptions.temperature !== undefined) {
+    if (
+      typeof rawOptions.temperature !== 'number' ||
+      !Number.isFinite(rawOptions.temperature) ||
+      rawOptions.temperature < 0 ||
+      rawOptions.temperature > 2
+    ) {
+      reject('"options.temperature" must be a number between 0 and 2.');
+    }
+    validated.temperature = rawOptions.temperature;
+  }
+
+  if (rawOptions.maxOutputTokens !== undefined) {
+    if (
+      typeof rawOptions.maxOutputTokens !== 'number' ||
+      !Number.isFinite(rawOptions.maxOutputTokens) ||
+      rawOptions.maxOutputTokens < REQUEST_LIMITS.minOutputTokens ||
+      rawOptions.maxOutputTokens > REQUEST_LIMITS.maxOutputTokens
+    ) {
+      reject(
+        `"options.maxOutputTokens" must be between ${REQUEST_LIMITS.minOutputTokens} and ${REQUEST_LIMITS.maxOutputTokens}.`,
+      );
+    }
+    validated.maxOutputTokens = Math.round(rawOptions.maxOutputTokens);
+  }
+
+  return validated;
+}
+
+/**
+ * Validates all incoming Companion API requests as untrusted input.
+ * Rejects client-controlled provider/model overrides and enforces strict size & schema limits.
+ */
+export function validateCompanionRequest(body: unknown): CompanionApiRequestPayload {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object.');
+  }
+
+  // Never allow callers to pass arbitrary provider/model overrides or credentials
+  if ('provider' in body || 'model' in body || 'apiKey' in body) {
+    reject('Provider selection, model overrides, and credentials are managed exclusively by the server.');
+  }
+
+  const requestId = validateId(body.requestId, 'requestId');
+  const conversationId = validateId(body.conversationId, 'conversationId');
+
+  if (typeof body.systemPrompt !== 'string' || !body.systemPrompt.trim()) {
+    reject('"systemPrompt" must be a non-empty string.');
+  }
+  const systemPrompt = body.systemPrompt.trim();
+  if (systemPrompt.length > REQUEST_LIMITS.maxSystemPromptLength) {
+    reject(
+      `"systemPrompt" exceeds the ${REQUEST_LIMITS.maxSystemPromptLength} character limit.`,
+    );
+  }
+
+  if (typeof body.userMessage !== 'string' || !body.userMessage.trim()) {
+    reject('"userMessage" must be a non-empty string.');
+  }
+  const userMessage = body.userMessage.trim();
+  if (userMessage.length > REQUEST_LIMITS.maxMessageLength) {
+    reject(`"userMessage" exceeds the ${REQUEST_LIMITS.maxMessageLength} character limit.`);
+  }
+
+  const messages = validateMessages(body.messages);
+  const characterContext = validateCharacterContext(body.characterContext);
+  const options = validateOptions(body.options);
+
+  return {
+    requestId,
+    conversationId,
+    systemPrompt,
+    userMessage,
+    messages,
+    characterContext,
+    ...(options ? { options } : {}),
+  };
+}
