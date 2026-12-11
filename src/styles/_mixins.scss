@@ -1,0 +1,59 @@
+@use 'variables' as *;
+
+@mixin focus-ring {
+  outline: none;
+  box-shadow: 0 0 0 2px $color-bg-base, 0 0 0 4px var(--focus-ring-color);
+}
+
+@mixin reduced-motion {
+  @media (prefers-reduced-motion: reduce) {
+    @content;
+  }
+}
+
+@mixin mobile-only {
+  @media (max-width: $bp-sm) {
+    @content;
+  }
+}
+
+/**
+ * Reusable Liquid Glass visual language mixins.
+ * Balanced translucency, subtle specular top rim, restrained blur, and crisp contrast
+ * on both dark and light companion environments.
+ */
+@mixin liquid-glass($radius: $radius-md) {
+  border-radius: $radius;
+  background: linear-gradient(180deg, $glass-highlight 0%, $glass-bg 100%);
+  border: 1px solid $glass-border;
+  box-shadow:
+    inset 0 1px 0 $glass-specular,
+    0 10px 28px $glass-shadow;
+  backdrop-filter: blur($glass-backdrop-blur) saturate(135%);
+  -webkit-backdrop-filter: blur($glass-backdrop-blur) saturate(135%);
+}
+
+@mixin liquid-glass-interactive($radius: $radius-pill) {
+  @include liquid-glass($radius);
+  transition:
+    border-color $duration-fast $ease-out-expo,
+    background-color $duration-fast $ease-out-expo,
+    box-shadow $duration-base $ease-out-expo,
+    transform $duration-fast $ease-out-expo;
+
+  &:hover {
+    border-color: $glass-border-hover;
+    background: linear-gradient(180deg, $glass-highlight 0%, $glass-bg-hover 100%);
+  }
+}
+
+@mixin liquid-glass-elevated($radius: $radius-lg) {
+  border-radius: $radius;
+  background: linear-gradient(180deg, $glass-highlight 0%, $glass-bg-elevated 100%);
+  border: 1px solid $glass-border;
+  box-shadow:
+    inset 0 1px 0 $glass-specular,
+    0 24px 60px $glass-shadow-elevated;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+}

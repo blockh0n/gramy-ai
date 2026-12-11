@@ -1,0 +1,150 @@
+@use 'variables' as *;
+@use 'animations';
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-bg-base: #0b0c10;
+  --color-bg-elevated: #13141b;
+  --color-bg-surface: #181a23;
+  --color-bg-surface-hover: #1f222f;
+
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border-hover: rgba(255, 255, 255, 0.16);
+  --color-border-focus: rgba(216, 207, 252, 0.42);
+
+  --color-text-primary: #f3f1fa;
+  --color-text-secondary: #a29fb5;
+  --color-text-muted: #706e82;
+
+  --color-accent-surface: #efeaff;
+  --color-accent-surface-hover: #fcfbff;
+  --color-accent-ink: #0d0e14;
+  --color-accent-text: #dcd4fb;
+  --focus-ring-color: rgba(220, 212, 251, 0.45);
+
+  // Ambient stage backdrop
+  --stage-radial-inner: rgba(198, 188, 246, 0.06);
+  --stage-radial-mid: rgba(22, 24, 34, 0.25);
+
+  // Liquid Glass (Dark)
+  --glass-bg: rgba(24, 26, 36, 0.56);
+  --glass-bg-hover: rgba(30, 33, 46, 0.64);
+  --glass-bg-focus: rgba(33, 36, 51, 0.74);
+  --glass-bg-elevated: rgba(19, 21, 30, 0.84);
+  --glass-highlight: rgba(255, 255, 255, 0.065);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-hover: rgba(255, 255, 255, 0.19);
+  --glass-border-focus: rgba(220, 212, 251, 0.38);
+  --glass-specular: rgba(255, 255, 255, 0.14);
+  --glass-shadow: rgba(0, 0, 0, 0.34);
+  --glass-shadow-elevated: rgba(0, 0, 0, 0.56);
+
+  // Speech bubble & overlays
+  --bubble-bg-top: rgba(30, 32, 44, 0.88);
+  --bubble-bg-bottom: rgba(22, 24, 34, 0.88);
+  --bubble-thought-bg: rgba(23, 25, 36, 0.72);
+  --bubble-border: rgba(220, 212, 251, 0.16);
+  --modal-scrim: rgba(6, 7, 11, 0.64);
+  --control-subtle-bg: rgba(255, 255, 255, 0.04);
+  --control-subtle-hover: rgba(255, 255, 255, 0.09);
+  --character-aura-inner: rgba(216, 206, 252, 0.15);
+  --character-aura-mid: rgba(186, 173, 240, 0.05);
+  --character-shadow-core: rgba(0, 0, 0, 0.65);
+  --character-shadow-mid: rgba(0, 0, 0, 0.2);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --color-bg-base: #f2f1f8;
+  --color-bg-elevated: #ffffff;
+  --color-bg-surface: #eceaf5;
+  --color-bg-surface-hover: #e4e1f0;
+
+  --color-border-subtle: rgba(28, 25, 48, 0.09);
+  --color-border-hover: rgba(28, 25, 48, 0.18);
+  --color-border-focus: rgba(114, 96, 204, 0.48);
+
+  --color-text-primary: #1a1826;
+  --color-text-secondary: #56526d;
+  --color-text-muted: #7a7691;
+
+  --color-accent-surface: #231f36;
+  --color-accent-surface-hover: #322d4c;
+  --color-accent-ink: #fbfaff;
+  --color-accent-text: #5b4bb3;
+  --focus-ring-color: rgba(110, 92, 200, 0.36);
+
+  // Ambient stage backdrop
+  --stage-radial-inner: rgba(162, 148, 232, 0.14);
+  --stage-radial-mid: rgba(226, 222, 244, 0.45);
+
+  // Liquid Glass (Light)
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-bg-hover: rgba(255, 255, 255, 0.76);
+  --glass-bg-focus: rgba(255, 255, 255, 0.86);
+  --glass-bg-elevated: rgba(252, 251, 255, 0.88);
+  --glass-highlight: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(34, 30, 62, 0.1);
+  --glass-border-hover: rgba(34, 30, 62, 0.18);
+  --glass-border-focus: rgba(112, 94, 200, 0.38);
+  --glass-specular: rgba(255, 255, 255, 0.92);
+  --glass-shadow: rgba(36, 30, 68, 0.08);
+  --glass-shadow-elevated: rgba(36, 30, 68, 0.16);
+
+  // Speech bubble & overlays
+  --bubble-bg-top: rgba(255, 255, 255, 0.84);
+  --bubble-bg-bottom: rgba(248, 246, 255, 0.86);
+  --bubble-thought-bg: rgba(255, 255, 255, 0.66);
+  --bubble-border: rgba(56, 48, 98, 0.11);
+  --modal-scrim: rgba(20, 18, 34, 0.32);
+  --control-subtle-bg: rgba(30, 26, 54, 0.045);
+  --control-subtle-hover: rgba(30, 26, 54, 0.09);
+  --character-aura-inner: rgba(145, 130, 224, 0.16);
+  --character-aura-mid: rgba(145, 130, 224, 0.06);
+  --character-shadow-core: rgba(50, 42, 92, 0.2);
+  --character-shadow-mid: rgba(50, 42, 92, 0.07);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  width: 100%;
+  background-color: $color-bg-base;
+  color: $color-text-primary;
+  font-family: $font-sans;
+  font-size: 16px;
+  line-height: 1.55;
+  letter-spacing: 0.008em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  transition: background-color $duration-base $ease-out-expo, color $duration-base $ease-out-expo;
+}
+
+#app {
+  height: 100%;
+  width: 100%;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba($color-lavender-300, 0.32);
+  color: $color-text-primary;
+}

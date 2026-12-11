@@ -1,0 +1,117 @@
+@use 'variables' as *;
+
+@keyframes gramy-sleep-z {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.75) rotate(-6deg);
+  }
+  20% {
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(16px, -34px, 0) scale(1.12) rotate(8deg);
+  }
+}
+
+@keyframes gramy-ambient-breathe {
+  0%,
+  100% {
+    opacity: 0.52;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes gramy-cursor-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes gramy-reaction-ripple {
+  0% {
+    opacity: 0.42;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes gramy-mote-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.5);
+  }
+  28% {
+    opacity: 0.75;
+    transform: translate3d(2px, -6px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-4px, -28px, 0) scale(0.6);
+  }
+}
+
+@keyframes gramy-surprise-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) translate3d(-4px, 6px, 0);
+  }
+  30% {
+    opacity: 0.85;
+    transform: scale(1.08) translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0.65;
+    transform: scale(1) translate3d(2px, -2px, 0);
+  }
+}
+
+@keyframes gramy-confused-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(2px, -7px, 0) rotate(7deg);
+  }
+}
+
+@keyframes gramy-voice-wave {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+    opacity: 0.52;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gramy-voice-think {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scaleY(0.58);
+    opacity: 0.78;
+  }
+}
+

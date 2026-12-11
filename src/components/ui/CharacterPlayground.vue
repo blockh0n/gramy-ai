@@ -1,0 +1,1300 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue';
+import {
+  ALL_CHARACTER_MOODS,
+  ALL_CHARACTER_STATES,
+  CHARACTER_MOOD_MAP,
+  CHARACTER_STATUS_MAP,
+  type CharacterMood,
+  type CharacterState,
+} from '@/types/character';
+import type {
+  AutonomousActionId,
+  CharacterDiagnostics,
+  CharacterEvent,
+  EmotionalRecoveryState,
+  InteractionOutcome,
+} from '@/types/companion';
+import type { ConversationWorkspaceDiagnostics } from '@/types/conversation';
+import { AUTONOMOUS_ACTION_LIST } from '@/core/autonomousBehavior';
+
+interface Props {
+  activeState: CharacterState;
+  pinnedState: CharacterState | null;
+  activeMood: CharacterMood;
+  pinnedMood: CharacterMood | null;
+  animationIntensity: number;
+  isDragging: boolean;
+  diagnostics: CharacterDiagnostics;
+  conversationDiagnostics: ConversationWorkspaceDiagnostics;
+}
+
+const props = defineProps<Props>();
+
+const emit = defineEmits<{
+  (e: 'select-state', state: CharacterState | null): void;
+  (e: 'select-mood', mood: CharacterMood | null): void;
+  (e: 'update-intensity', value: number): void;
+  (e: 'dispatch-event', event: CharacterEvent): void;
+  (e: 'trigger-autonomous', actionId: AutonomousActionId): void;
+  (e: 'trigger-thought'): void;
+  (e: 'simulate-inactivity', level: 'short' | 'sleep'): void;
+  (e: 'simulate-return'): void;
+  (e: 'simulate-shaking', severity: 'prolonged' | 'aggressive'): void;
+  (e: 'simulate-petting', severity: 'prolonged' | 'excessive'): void;
+  (e: 'reset-tolerance'): void;
+  (e: 'simulate-positive'): void;
+  (e: 'simulate-negative'): void;
+  (e: 'adjust-comfort', delta: number): void;
+  (e: 'trigger-recovery'): void;
+  (e: 'reset-continuity'): void;
+  (e: 'send-test-message', text: string): void;
+  (e: 'reset-default'): void;
+}>();
+
+const TEST_MESSAGES: { label: string; text: string }[] = [
+  { label: 'Greeting', text: 'Hello!' },
+  { label: 'Positive', text: "I'm feeling great today!" },
+  { label: 'Question', text: 'Why do clouds float?' },
+  { label: 'Supportive', text: 'I feel a bit tired today.' },
+];
+
+const isOpen = ref(false);
+const showRecentRecords = ref(false);
+const showChatEvents = ref(false);
+const selectedAutonomousId = ref<AutonomousActionId>('look-left');
+const customTestMessage = ref('');
+const isSimulatingHold = ref(false);
+let holdReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function toggleOpen(): void {
+  isOpen.value = !isOpen.value;
+}
+
+function formatBoundaryStage(stage: CharacterDiagnostics['boundaries']['stage']): string {
+  switch (stage) {
+    case 'stage-1':
+      return 'Stage 1';
+    case 'stage-2-warning':
+      return 'Stage 2 · Warning';
+    case 'stage-3-excessive':
+      return 'Stage 3 · Limit';
+    case 'recovering':
+      return 'Recovering';
+    default:
+      return 'Idle';
+  }
+}
+
+function formatRecoveryState(status: EmotionalRecoveryState): string {
+  switch (status) {
+    case 'recovering':
+      return 'Recovering';
+    case 'soothing':
+      return 'Soothing';
+    case 'reserved':
+      return 'Reserved';
+    default:
+      return 'Stable';
+  }
+}
+
+function formatOutcomeSymbol(outcome: InteractionOutcome): string {
+  if (outcome === 'positive') {
+    return '+';
+  }
+  if (outcome === 'negative') {
+    return '−';
+  }
+  return '·';
+}
+
+function formatRecordAge(timestamp: number): string {
+  const deltaSec = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
+  if (deltaSec < 4) {
+    return 'now';
+  }
+  if (deltaSec < 60) {
+    return `${deltaSec}s`;
+  }
+  return `${Math.floor(deltaSec / 60)}m`;
+}
+
+function handleStateClick(state: CharacterState): void {
+  if (props.isDragging) {
+    return;
+  }
+  if (props.pinnedState === state) {
+    emit('select-state', null);
+  } else {
+    emit('select-state', state);
+  }
+}
+
+function handleMoodClick(mood: CharacterMood): void {
+  if (props.pinnedMood === mood) {
+    emit('select-mood', null);
+  } else {
+    emit('select-mood', mood);
+  }
+}
+
+function handleSimulateHold(): void {
+  if (holdReleaseTimer !== null) {
+    clearTimeout(holdReleaseTimer);
+    holdReleaseTimer = null;
+  }
+  isSimulatingHold.value = true;
+  emit('dispatch-event', { type: 'USER_HOLD', active: true });
+  holdReleaseTimer = setTimeout(() => {
+    holdReleaseTimer = null;
+    isSimulatingHold.value = false;
+    emit('dispatch-event', { type: 'USER_HOLD', active: false });
+  }, 1100);
+}
+
+function handleSendCustomMessage(): void {
+  const trimmed = customTestMessage.value.trim();
+  if (!trimmed) {
+    return;
+  }
+  emit('send-test-message', trimmed);
+  customTestMessage.value = '';
+}
+
+function handleIntensityInput(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value);
+  emit('update-intensity', value);
+}
+
+function handleGlobalKeyDown(event: KeyboardEvent): void {
+  if (event.altKey && event.key.toLowerCase() === 'p') {
+    event.preventDefault();
+    toggleOpen();
+  } else if (event.key === 'Escape' && isOpen.value) {
+    isOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeyDown);
+});
+
+onUnmounted(() => {
+  if (holdReleaseTimer !== null) {
+    clearTimeout(holdReleaseTimer);
+    holdReleaseTimer = null;
+  }
+  window.removeEventListener('keydown', handleGlobalKeyDown);
+});
+</script>
+
+<template>
+  <aside class="playground-root" aria-label="Developer character playground">
+    <Transition name="playground-panel">
+      <div
+        v-if="isOpen"
+        class="playground-panel"
+        role="region"
+        aria-label="Character playground controls"
+      >
+        <div class="playground-panel__header">
+          <span class="playground-panel__title">Companion Playground</span>
+          <div class="playground-panel__header-actions">
+            <button
+              type="button"
+              class="playground-mode-btn"
+              title="Reset mood, state, and position to default"
+              @click="emit('reset-default')"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              class="playground-close-btn"
+              aria-label="Close playground"
+              @click="isOpen = false"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Companion Core Diagnostics -->
+        <dl class="playground-diagnostics">
+          <div class="playground-diag-row">
+            <dt>State / Mood</dt>
+            <dd>
+              {{ CHARACTER_STATUS_MAP[diagnostics.state].label }} ·
+              {{ CHARACTER_MOOD_MAP[diagnostics.mood].label }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Last Event</dt>
+            <dd class="playground-diag-row__mono" :title="diagnostics.lastEventDetail">
+              {{ diagnostics.lastEventType }}
+              <span v-if="diagnostics.lastEventDetail" class="playground-diag-row__sub">
+                ({{ diagnostics.lastEventDetail }})
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Autonomous</dt>
+            <dd>{{ diagnostics.currentAutonomousAction ?? 'Idle' }}</dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Interaction</dt>
+            <dd class="playground-diag-row__cap">{{ diagnostics.activeInteraction }}</dd>
+          </div>
+          <div class="playground-diag-divider" aria-hidden="true" />
+          <div class="playground-diag-row">
+            <dt>Boundary</dt>
+            <dd class="playground-diag-row__cap">
+              {{ diagnostics.boundaries.interactionType }} ·
+              {{ formatBoundaryStage(diagnostics.boundaries.stage) }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Duration / Int.</dt>
+            <dd class="playground-diag-row__mono playground-diag-row__cap">
+              {{ (diagnostics.boundaries.durationMs / 1000).toFixed(1) }}s ·
+              {{ diagnostics.boundaries.intensity }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Stress / Tol.</dt>
+            <dd class="playground-diag-row__mono">
+              {{ diagnostics.boundaries.accumulatedStress }} / 100
+              <span class="playground-diag-row__sub">
+                ({{ diagnostics.boundaries.tolerancePercent }}%)
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Warning / Rec.</dt>
+            <dd class="playground-diag-row__cap">
+              {{ diagnostics.boundaries.warningShown ? 'Shown' : 'None' }} ·
+              {{ diagnostics.boundaries.recoveryStatus }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Last Reaction</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="diagnostics.boundaries.lastReactionId ?? 'None'"
+            >
+              {{ diagnostics.boundaries.lastReactionId ?? 'None' }}
+            </dd>
+          </div>
+          <div class="playground-diag-divider" aria-hidden="true" />
+          <div class="playground-diag-row">
+            <dt>Comfort</dt>
+            <dd class="playground-diag-row__mono">
+              {{ diagnostics.continuity.comfort }}%
+              <span class="playground-diag-row__sub">
+                · {{ formatRecoveryState(diagnostics.continuity.recoveryStatus) }}
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Pos / Neg Exp</dt>
+            <dd class="playground-diag-row__mono">
+              +{{ diagnostics.continuity.positiveExperience }} / −{{
+                diagnostics.continuity.negativeExperience
+              }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Last Interact</dt>
+            <dd :title="diagnostics.continuity.lastInteractionLabel ?? 'None'">
+              {{ diagnostics.continuity.lastInteractionLabel ?? 'None' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Last Emotion</dt>
+            <dd :title="diagnostics.continuity.lastEmotionalEventLabel ?? 'None'">
+              {{ diagnostics.continuity.lastEmotionalEventLabel ?? 'None' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Transition</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="diagnostics.continuity.activeTransition ?? 'Steady'"
+            >
+              {{ diagnostics.continuity.activeTransition ?? 'Steady' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Memory</dt>
+            <dd class="playground-diag-row__inline">
+              <span class="playground-diag-row__mono">
+                {{ diagnostics.continuity.recentRecordCount }} records
+              </span>
+              <button
+                type="button"
+                class="playground-section__reset"
+                :aria-expanded="showRecentRecords"
+                @click="showRecentRecords = !showRecentRecords"
+              >
+                {{ showRecentRecords ? 'Hide' : 'View' }}
+              </button>
+            </dd>
+          </div>
+          <ul
+            v-if="showRecentRecords"
+            class="playground-records"
+            aria-label="Recent emotional interaction records"
+          >
+            <li
+              v-if="diagnostics.continuity.recentInteractions.length === 0"
+              class="playground-records__empty"
+            >
+              No recent interactions recorded.
+            </li>
+            <li
+              v-for="record in diagnostics.continuity.recentInteractions"
+              :key="record.id"
+              class="playground-records__item"
+            >
+              <span
+                class="playground-records__mark"
+                :class="`playground-records__mark--${record.outcome}`"
+                aria-hidden="true"
+              >
+                {{ formatOutcomeSymbol(record.outcome) }}
+              </span>
+              <span class="playground-records__label" :title="record.label">
+                {{ record.label }}
+              </span>
+              <span class="playground-records__meta">
+                {{ Math.round(record.intensity * 100) }}% · {{ formatRecordAge(record.timestamp) }}
+              </span>
+            </li>
+          </ul>
+          <div class="playground-diag-divider" aria-hidden="true" />
+          <div class="playground-diag-row">
+            <dt>Chats / Msgs</dt>
+            <dd class="playground-diag-row__mono">
+              {{ conversationDiagnostics.totalConversations }} chats
+              <span class="playground-diag-row__sub">
+                · {{ conversationDiagnostics.activeMessageCount }} msgs
+              </span>
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Active Chat</dt>
+            <dd :title="conversationDiagnostics.activeConversationTitle">
+              {{ conversationDiagnostics.activeConversationTitle }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Active ID</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="conversationDiagnostics.activeConversationId ?? 'none'"
+            >
+              {{ conversationDiagnostics.activeConversationId ?? 'none' }}
+            </dd>
+          </div>
+          <div class="playground-diag-row">
+            <dt>Chat Event</dt>
+            <dd class="playground-diag-row__inline">
+              <span
+                class="playground-diag-row__mono"
+                :title="conversationDiagnostics.lastEvent?.detail ?? 'none'"
+              >
+                {{ conversationDiagnostics.lastEvent?.kind ?? 'none' }}
+              </span>
+              <button
+                type="button"
+                class="playground-section__reset"
+                :aria-expanded="showChatEvents"
+                @click="showChatEvents = !showChatEvents"
+              >
+                {{ showChatEvents ? 'Hide' : 'Log' }}
+              </button>
+            </dd>
+          </div>
+          <ul
+            v-if="showChatEvents"
+            class="playground-records"
+            aria-label="Recent conversation workspace events"
+          >
+            <li
+              v-if="conversationDiagnostics.recentEvents.length === 0"
+              class="playground-records__empty"
+            >
+              No conversation events yet.
+            </li>
+            <li
+              v-for="evt in conversationDiagnostics.recentEvents"
+              :key="evt.id"
+              class="playground-records__item"
+            >
+              <span class="playground-records__label" :title="evt.detail">
+                {{ evt.kind }} · {{ evt.detail }}
+              </span>
+              <span class="playground-records__meta">
+                {{ formatRecordAge(evt.timestamp) }}
+              </span>
+            </li>
+          </ul>
+        </dl>
+
+        <!-- Interactions -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Interactions</span>
+          </div>
+          <div class="playground-triggers playground-triggers--5">
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('dispatch-event', { type: 'USER_TAP' })"
+            >
+              Tap
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('dispatch-event', { type: 'USER_DOUBLE_TAP' })"
+            >
+              2× Tap
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('dispatch-event', { type: 'USER_PET', intensity: 1 })"
+            >
+              Pet
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('dispatch-event', { type: 'USER_POKE' })"
+            >
+              Poke
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :class="{ 'playground-action-btn--active': isSimulatingHold }"
+              @click="handleSimulateHold"
+            >
+              Hold
+            </button>
+          </div>
+        </div>
+
+        <!-- Interaction Boundaries Simulation -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Interaction Boundaries</span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              @click="emit('reset-tolerance')"
+            >
+              Reset Tolerance
+            </button>
+          </div>
+          <div class="playground-grid">
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-shaking', 'prolonged')"
+            >
+              Prolonged Shake
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-shaking', 'aggressive')"
+            >
+              Aggressive Shake
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-petting', 'prolonged')"
+            >
+              Prolonged Pet
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-petting', 'excessive')"
+            >
+              Excessive Pet
+            </button>
+          </div>
+        </div>
+
+        <!-- Emotional Continuity Controls -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Emotional Continuity</span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              @click="emit('reset-continuity')"
+            >
+              Reset Context
+            </button>
+          </div>
+          <div class="playground-grid">
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-positive')"
+            >
+              Positive Event
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="isDragging"
+              @click="emit('simulate-negative')"
+            >
+              Negative Event
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('adjust-comfort', -15)"
+            >
+              Comfort −15
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('adjust-comfort', 15)"
+            >
+              Comfort +15
+            </button>
+          </div>
+          <button
+            type="button"
+            class="playground-action-btn playground-action-btn--full"
+            :disabled="isDragging"
+            @click="emit('trigger-recovery')"
+          >
+            Trigger Recovery
+          </button>
+        </div>
+
+        <!-- Autonomous & Lifecycle -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Autonomous & Lifecycle</span>
+          </div>
+          <div class="playground-inline-row">
+            <select
+              v-model="selectedAutonomousId"
+              class="playground-select"
+              aria-label="Choose autonomous behavior"
+            >
+              <option
+                v-for="action in AUTONOMOUS_ACTION_LIST"
+                :key="action.id"
+                :value="action.id"
+              >
+                {{ action.label }}
+              </option>
+            </select>
+            <button
+              type="button"
+              class="playground-action-btn playground-action-btn--fit"
+              @click="emit('trigger-autonomous', selectedAutonomousId)"
+            >
+              Run
+            </button>
+          </div>
+
+          <div class="playground-triggers playground-triggers--4">
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('simulate-inactivity', 'short')"
+            >
+              Pause
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('simulate-inactivity', 'sleep')"
+            >
+              Sleep
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('simulate-return')"
+            >
+              Return
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              @click="emit('trigger-thought')"
+            >
+              Thought
+            </button>
+          </div>
+        </div>
+
+        <!-- Test Messages -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Test Conversation</span>
+          </div>
+          <div class="playground-triggers playground-triggers--4">
+            <button
+              v-for="sample in TEST_MESSAGES"
+              :key="sample.label"
+              type="button"
+              class="playground-action-btn"
+              :title="sample.text"
+              @click="emit('send-test-message', sample.text)"
+            >
+              {{ sample.label }}
+            </button>
+          </div>
+          <form class="playground-inline-row" @submit.prevent="handleSendCustomMessage">
+            <input
+              v-model="customTestMessage"
+              type="text"
+              class="playground-input"
+              placeholder="Send test message…"
+              maxlength="120"
+            />
+            <button
+              type="submit"
+              class="playground-action-btn playground-action-btn--fit"
+              :disabled="!customTestMessage.trim()"
+            >
+              Send
+            </button>
+          </form>
+        </div>
+
+        <!-- Mood -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>Mood</span>
+            <button
+              v-if="pinnedMood !== null"
+              type="button"
+              class="playground-section__reset"
+              @click="emit('select-mood', null)"
+            >
+              Locked · Auto
+            </button>
+            <span v-else class="playground-section__meta">Auto</span>
+          </div>
+
+          <div class="playground-grid">
+            <button
+              v-for="moodKey in ALL_CHARACTER_MOODS"
+              :key="moodKey"
+              type="button"
+              class="playground-chip-btn"
+              :class="{
+                'playground-chip-btn--active': activeMood === moodKey,
+                'playground-chip-btn--pinned': pinnedMood === moodKey,
+              }"
+              @click="handleMoodClick(moodKey)"
+            >
+              {{ CHARACTER_MOOD_MAP[moodKey].label }}
+            </button>
+          </div>
+        </div>
+
+        <!-- State -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <span>State</span>
+            <button
+              v-if="pinnedState !== null"
+              type="button"
+              class="playground-section__reset"
+              @click="emit('select-state', null)"
+            >
+              Locked · Auto
+            </button>
+            <span v-else class="playground-section__meta">Auto</span>
+          </div>
+
+          <div class="playground-grid">
+            <button
+              v-for="stateKey in ALL_CHARACTER_STATES"
+              :key="stateKey"
+              type="button"
+              class="playground-chip-btn"
+              :class="{
+                'playground-chip-btn--active': activeState === stateKey,
+                'playground-chip-btn--pinned': pinnedState === stateKey,
+              }"
+              :disabled="isDragging"
+              @click="handleStateClick(stateKey)"
+            >
+              {{ CHARACTER_STATUS_MAP[stateKey].label }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Animation Intensity -->
+        <div class="playground-section">
+          <div class="playground-section__label">
+            <label for="gramy-intensity-slider">Animation Intensity</label>
+            <span class="playground-section__value">
+              {{ animationIntensity.toFixed(2) }}×
+            </span>
+          </div>
+          <input
+            id="gramy-intensity-slider"
+            type="range"
+            min="0.4"
+            max="1.8"
+            step="0.05"
+            :value="animationIntensity"
+            class="playground-slider"
+            @input="handleIntensityInput"
+          />
+        </div>
+      </div>
+    </Transition>
+
+    <button
+      type="button"
+      class="playground-toggle"
+      :class="{
+        'playground-toggle--open': isOpen || pinnedState !== null || pinnedMood !== null,
+      }"
+      :aria-expanded="isOpen"
+      title="Toggle Companion Playground (Alt+P)"
+      @click="toggleOpen"
+    >
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <line x1="4" y1="21" x2="4" y2="14" />
+        <line x1="4" y1="10" x2="4" y2="3" />
+        <line x1="12" y1="21" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12" y2="3" />
+        <line x1="20" y1="21" x2="20" y2="16" />
+        <line x1="20" y1="12" x2="20" y2="3" />
+        <line x1="2" y1="14" x2="6" y2="14" />
+        <line x1="10" y1="8" x2="14" y2="8" />
+        <line x1="18" y1="16" x2="22" y2="16" />
+      </svg>
+      <span class="playground-toggle__text">Playground</span>
+    </button>
+  </aside>
+</template>
+
+<style scoped lang="scss">
+.playground-root {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+
+  @include mobile-only {
+    right: 14px;
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.playground-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 13px;
+  @include liquid-glass-interactive($radius-sm);
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.62;
+
+  &:hover,
+  &:focus-visible,
+  &--open {
+    opacity: 1;
+    color: $color-text-primary;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &__text {
+    @include mobile-only {
+      display: none;
+    }
+  }
+
+  @include mobile-only {
+    padding: 0 11px;
+  }
+}
+
+.playground-panel {
+  pointer-events: auto;
+  width: min(332px, calc(100vw - 28px));
+  max-height: min(640px, calc(100dvh - 140px));
+  overflow-y: auto;
+  padding: 16px;
+  @include liquid-glass-elevated($radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: 600;
+    color: $color-text-primary;
+  }
+
+  &__header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.playground-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 0;
+  border-top: 1px solid $color-border-subtle;
+  border-bottom: 1px solid $color-border-subtle;
+  font-size: 0.72rem;
+}
+
+.playground-diag-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+
+  dt {
+    color: $color-text-muted;
+    flex-shrink: 0;
+  }
+
+  dd {
+    color: $color-text-primary;
+    font-weight: 500;
+    text-align: right;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__mono {
+    font-variant-numeric: tabular-nums;
+    color: $color-accent-text;
+  }
+
+  &__sub {
+    color: $color-text-secondary;
+    font-weight: 400;
+  }
+
+  &__cap {
+    text-transform: capitalize;
+  }
+
+  &__inline {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}
+
+.playground-diag-divider {
+  height: 1px;
+  margin: 3px 0;
+  background-color: $color-border-subtle;
+}
+
+.playground-records {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 6px 0 2px;
+  border-top: 1px dashed $color-border-subtle;
+  max-height: 124px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &__empty {
+    color: $color-text-muted;
+    font-size: 0.7rem;
+  }
+
+  &__item {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 0.7rem;
+    line-height: 1.3;
+  }
+
+  &__mark {
+    width: 10px;
+    text-align: center;
+    font-weight: 600;
+    flex-shrink: 0;
+
+    &--positive {
+      color: $color-accent-text;
+    }
+
+    &--negative {
+      color: $color-text-primary;
+    }
+
+    &--neutral {
+      color: $color-text-muted;
+    }
+  }
+
+  &__label {
+    flex: 1;
+    min-width: 0;
+    color: $color-text-primary;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__meta {
+    flex-shrink: 0;
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.playground-mode-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid $color-border-subtle;
+  background: transparent;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color $duration-fast $ease-out-expo,
+    color $duration-fast $ease-out-expo,
+    border-color $duration-fast $ease-out-expo;
+
+  &:hover {
+    color: $color-text-primary;
+    border-color: $color-border-hover;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.playground-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: $color-text-secondary;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    color $duration-fast $ease-out-expo,
+    background-color $duration-fast $ease-out-expo;
+
+  &:hover {
+    color: $color-text-primary;
+    background-color: var(--control-subtle-hover);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.playground-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  &__label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: $font-size-xs;
+    color: $color-text-secondary;
+  }
+
+  &__meta {
+    color: $color-text-muted;
+  }
+
+  &__reset {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-size: $font-size-xs;
+    color: $color-accent-text;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+
+  &__value {
+    color: $color-accent-text;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+}
+
+.playground-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.playground-select,
+.playground-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  outline: none;
+
+  &:focus {
+    border-color: $color-border-focus;
+  }
+}
+
+.playground-select option {
+  background-color: $color-bg-elevated;
+  color: $color-text-primary;
+}
+
+.playground-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.playground-chip-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    background-color $duration-fast $ease-out-expo,
+    border-color $duration-fast $ease-out-expo,
+    color $duration-fast $ease-out-expo;
+
+  &:hover:not(:disabled) {
+    background-color: var(--control-subtle-hover);
+    color: $color-text-primary;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--active {
+    color: $color-text-primary;
+    border-color: $color-border-focus;
+    background-color: var(--control-subtle-hover);
+  }
+
+  &--pinned {
+    color: $color-accent-ink;
+    background-color: $color-accent-surface;
+    border-color: transparent;
+
+    &:hover:not(:disabled) {
+      background-color: $color-accent-surface-hover;
+      color: $color-accent-ink;
+    }
+  }
+}
+
+.playground-slider {
+  width: 100%;
+  height: 4px;
+  accent-color: $color-lavender-500;
+  cursor: pointer;
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.playground-triggers {
+  display: grid;
+  gap: 5px;
+
+  &--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  &--5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.playground-action-btn {
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  color: $color-text-secondary;
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color $duration-fast $ease-out-expo,
+    color $duration-fast $ease-out-expo,
+    border-color $duration-fast $ease-out-expo;
+
+  &:hover:not(:disabled) {
+    background-color: var(--control-subtle-hover);
+    border-color: $color-border-hover;
+    color: $color-text-primary;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--fit {
+    padding: 0 12px;
+    flex-shrink: 0;
+  }
+
+  &--full {
+    width: 100%;
+  }
+
+  &--active {
+    border-color: $color-border-focus;
+    color: $color-accent-text;
+    background-color: var(--control-subtle-hover);
+  }
+}
+
+.playground-panel-enter-active,
+.playground-panel-leave-active {
+  transition:
+    opacity 200ms $ease-out-expo,
+    transform 220ms $ease-out-expo;
+}
+
+.playground-panel-enter-from,
+.playground-panel-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.97);
+}
+
+@include reduced-motion {
+  .playground-panel-enter-active,
+  .playground-panel-leave-active {
+    transition: opacity 140ms linear;
+  }
+
+  .playground-panel-enter-from,
+  .playground-panel-leave-to {
+    transform: none;
+  }
+}
+</style>

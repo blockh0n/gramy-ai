@@ -1,0 +1,6 @@
+{
+  "name": "Gramy AI",
+  "description": "An interactive animated cloud companion prototype built with Vue 3, TypeScript, and SCSS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
