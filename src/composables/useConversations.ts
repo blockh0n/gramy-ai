@@ -1,4 +1,14 @@
-import { computed, onUnmounted, readonly, ref, type ComputedRef, type DeepReadonly, type Ref } from 'vue';
+import {
+  computed,
+  getCurrentInstance,
+  onUnmounted,
+  readonly,
+  ref,
+  watch,
+  type ComputedRef,
+  type DeepReadonly,
+  type Ref,
+} from 'vue';
 import type {
   ChatMessage,
   ChatSession,
@@ -12,6 +22,69 @@ export const DEFAULT_CONVERSATION_TITLE = 'New conversation';
 const MAX_AUTO_TITLE_LENGTH = 38;
 const MAX_RECENT_EVENTS = 16;
 const UNDO_WINDOW_MS = 6500;
+const SESSION_STORAGE_KEY = 'gramy.conversations.v1';
+
+interface PersistedConversationsPayload {
+  sessions: ChatSession[];
+  activeConversationId: string | null;
+}
+
+function getSafeSessionStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
+      return window.sessionStorage;
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return null;
+}
+
+function readPersistedConversations(): PersistedConversationsPayload | null {
+  const storage = getSafeSessionStorage();
+  if (!storage) {
+    return null;
+  }
+  try {
+    const raw = storage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedConversationsPayload>;
+    if (!Array.isArray(parsed.sessions)) {
+      return null;
+    }
+    const validSessions = parsed.sessions.filter(
+      (s): s is ChatSession =>
+        Boolean(s) &&
+        typeof s.id === 'string' &&
+        typeof s.title === 'string' &&
+        typeof s.createdAt === 'number' &&
+        typeof s.updatedAt === 'number' &&
+        Array.isArray(s.messages),
+    );
+    const activeId =
+      typeof parsed.activeConversationId === 'string' &&
+      validSessions.some((s) => s.id === parsed.activeConversationId)
+        ? parsed.activeConversationId
+        : null;
+    return { sessions: validSessions, activeConversationId: activeId };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedConversations(payload: PersistedConversationsPayload): void {
+  const storage = getSafeSessionStorage();
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface DeletedConversationSnapshot {
   session: ChatSession;
@@ -123,20 +196,40 @@ export function formatMessageTimestamp(timestamp: number): string {
   });
 }
 
+export interface UseConversationsOptions {
+  persist?: boolean;
+}
+
 /**
  * Dedicated owner of multi-conversation state, completely decoupled from
  * Gramy's Mood, Personality, Interaction Tolerance, and Emotional Continuity.
  */
-export function useConversations(): ConversationWorkspaceController {
-  const sessions = ref<ChatSession[]>([]);
-  const activeConversationId = ref<string | null>(null);
+export function useConversations(options: UseConversationsOptions = {}): ConversationWorkspaceController {
+  const shouldPersist = options.persist ?? true;
+  const hydrated = shouldPersist ? readPersistedConversations() : null;
+
+  const sessions = ref<ChatSession[]>(hydrated?.sessions ?? []);
+  const activeConversationId = ref<string | null>(hydrated?.activeConversationId ?? null);
   const pendingUndo = ref<DeletedConversationSnapshot | null>(null);
   const recentEvents = ref<ConversationWorkspaceEvent[]>([]);
 
-  let sessionCounter = 0;
-  let messageCounter = 0;
+  let sessionCounter = sessions.value.length;
+  let messageCounter = sessions.value.reduce((acc, s) => acc + s.messages.length, 0);
   let eventCounter = 0;
   let undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+  if (shouldPersist && getSafeSessionStorage()) {
+    watch(
+      [sessions, activeConversationId],
+      ([nextSessions, nextActiveId]) => {
+        writePersistedConversations({
+          sessions: nextSessions,
+          activeConversationId: nextActiveId,
+        });
+      },
+      { deep: true },
+    );
+  }
 
   function clearUndoTimer(): void {
     if (undoTimer !== null) {
@@ -411,9 +504,11 @@ export function useConversations(): ConversationWorkspaceController {
     };
   });
 
-  onUnmounted(() => {
-    clearUndoTimer();
-  });
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      clearUndoTimer();
+    });
+  }
 
   return {
     sessions: readonly(sessions),

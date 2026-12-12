@@ -1,0 +1,37 @@
+import { inject, provide, type ComputedRef, type InjectionKey } from 'vue';
+import type { AppLayoutController } from '@/composables/useAppLayout';
+import type { CharacterController } from '@/composables/useCharacter';
+import type { CompanionIntelligenceController } from '@/composables/useCompanionIntelligence';
+import type { ConversationWorkspaceController } from '@/composables/useConversations';
+import type { AppSettings, SettingsSectionId, SubscriptionPlan, ThemeAppearance } from '@/types/settings';
+
+export interface WorkspaceContextValue {
+  layout: AppLayoutController;
+  conversations: ConversationWorkspaceController;
+  character: CharacterController;
+  intelligence: CompanionIntelligenceController;
+  appSettings: {
+    settings: AppSettings;
+    displayName: ComputedRef<string>;
+    resolvedTheme: ComputedRef<'dark' | 'light'>;
+    currentPlanMeta: ComputedRef<SubscriptionPlan>;
+    setAppearance: (appearance: ThemeAppearance) => void;
+    selectSubscriptionPlan: (planId: AppSettings['subscription']['currentPlan']) => void;
+  };
+  openSettingsModal: (section?: SettingsSectionId) => void;
+}
+
+export const WORKSPACE_CONTEXT_KEY: InjectionKey<WorkspaceContextValue> =
+  Symbol('gramy-workspace-context');
+
+export function provideWorkspaceContext(value: WorkspaceContextValue): void {
+  provide(WORKSPACE_CONTEXT_KEY, value);
+}
+
+export function useWorkspaceContext(): WorkspaceContextValue {
+  const context = inject(WORKSPACE_CONTEXT_KEY);
+  if (!context) {
+    throw new Error('useWorkspaceContext() must be used inside HomeView workspace provider.');
+  }
+  return context;
+}

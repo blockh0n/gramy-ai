@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAppLayout } from '@/composables/useAppLayout';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useConversations } from '@/composables/useConversations';
-import { useSidebarState } from '@/composables/useSidebarState';
+import { provideWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import { useVoiceDemo } from '@/composables/useVoiceDemo';
+import { setConversationValidator } from '@/router';
+import { extractConversationIdParam } from '@/router/navigation';
+import { ROUTE_NAMES } from '@/router/types';
 import type { SettingsSectionId } from '@/types/settings';
 import AppLayout from '@/components/layout/AppLayout.vue';
 import SidebarWorkspace from '@/components/sidebar/SidebarWorkspace.vue';
@@ -18,10 +22,17 @@ import CharacterStatus from '@/components/ui/CharacterStatus.vue';
 import CharacterPlayground from '@/components/ui/CharacterPlayground.vue';
 import SettingsModal from '@/components/settings/SettingsModal.vue';
 
+const router = useRouter();
 const layout = useAppLayout();
-const { settings, displayName, currentPlanMeta, selectSubscriptionPlan } = useAppSettings();
+const {
+  settings,
+  resolvedTheme,
+  displayName,
+  currentPlanMeta,
+  setAppearance,
+  selectSubscriptionPlan,
+} = useAppSettings();
 const conversations = useConversations();
-const sidebarState = useSidebarState({ conversations });
 
 const suppressSpeechBubble = computed(() => layout.sidebarOpen.value);
 
@@ -59,6 +70,40 @@ function openSettings(section: SettingsSectionId = 'general'): void {
   isSettingsOpen.value = true;
 }
 
+provideWorkspaceContext({
+  layout,
+  conversations,
+  character,
+  intelligence,
+  appSettings: {
+    settings,
+    displayName,
+    resolvedTheme,
+    currentPlanMeta,
+    setAppearance,
+    selectSubscriptionPlan,
+  },
+  openSettingsModal: openSettings,
+});
+
+setConversationValidator((id) => Boolean(conversations.getConversationById(id)));
+
+onMounted(() => {
+  void router.isReady().then(() => {
+    const current = router.currentRoute.value;
+    if (current.meta.requiresConversation) {
+      const id = extractConversationIdParam(current);
+      if (!id || !conversations.getConversationById(id)) {
+        void router.replace({ name: ROUTE_NAMES.navigation });
+      }
+    }
+  });
+});
+
+onUnmounted(() => {
+  setConversationValidator(null);
+});
+
 function toggleSidebar(): void {
   isSettingsOpen.value = false;
   layout.toggleSidebar();
@@ -66,32 +111,6 @@ function toggleSidebar(): void {
 
 function closeSidebar(): void {
   layout.closeSidebar();
-}
-
-function handleNewConversation(): void {
-  conversations.createConversation(true);
-  sidebarState.returnToNavigation();
-  if (layout.isMobile.value) {
-    layout.closeSidebar();
-  }
-}
-
-function handleSelectConversation(conversationId: string): void {
-  sidebarState.openConversation(conversationId);
-}
-
-function handleBackToNavigation(): void {
-  sidebarState.returnToNavigation();
-}
-
-function handleRenameConversation(conversationId: string, title: string): void {
-  conversations.renameConversation(conversationId, title);
-}
-
-function handleDeleteConversation(conversationId: string): void {
-  const wasActive = conversations.activeConversationId.value === conversationId;
-  conversations.deleteConversation(conversationId);
-  sidebarState.syncAfterConversationDeleted(wasActive);
 }
 
 function handleSubmitMessage(rawMessage: string): void {
@@ -158,26 +177,7 @@ const hintText = computed(() => {
     @close-sidebar="closeSidebar"
   >
     <template #sidebar>
-      <SidebarWorkspace
-        :is-open="layout.sidebarOpen.value"
-        :is-mobile="layout.isMobile.value"
-        :sidebar-view="sidebarState.view.value"
-        :sessions="conversations.sortedSessions.value"
-        :active-conversation="conversations.activeConversation.value"
-        :active-conversation-id="sidebarState.selectedConversationId.value"
-        :pending-undo="conversations.pendingUndo.value"
-        :character-name="displayName"
-        :plan-name="currentPlanMeta.name"
-        @close="closeSidebar"
-        @new-conversation="handleNewConversation"
-        @select-conversation="handleSelectConversation"
-        @back-to-navigation="handleBackToNavigation"
-        @rename-conversation="handleRenameConversation"
-        @delete-conversation="handleDeleteConversation"
-        @undo-delete="conversations.undoDelete"
-        @dismiss-undo="conversations.dismissUndo"
-        @open-settings="openSettings"
-      />
+      <SidebarWorkspace />
     </template>
 
     <template #primary>

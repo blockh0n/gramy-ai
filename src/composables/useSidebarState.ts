@@ -1,105 +1,138 @@
-import { computed, readonly, ref, type ComputedRef, type DeepReadonly, type Ref } from 'vue';
-import type { ChatSession } from '@/types/conversation';
+import { computed, type ComputedRef } from 'vue';
+import {
+  useRouter,
+  type NavigationFailure,
+  type RouteLocationNormalizedLoaded,
+  type Router,
+} from 'vue-router';
 import type { ConversationWorkspaceController } from '@/composables/useConversations';
-
-export type SidebarView = 'navigation' | 'conversation';
-
-export interface SidebarViewState {
-  view: SidebarView;
-  selectedConversationId: string | null;
-}
+import { extractConversationIdParam, resolveBackTarget } from '@/router/navigation';
+import { ROUTE_NAMES, type NavigationLayer, type SettingsSurfaceKey } from '@/router/types';
 
 export interface UseSidebarStateOptions {
   conversations: Pick<
     ConversationWorkspaceController,
     'activeConversationId' | 'activeConversation' | 'selectConversation' | 'getConversationById'
   >;
-  initialView?: SidebarView;
+  router?: Router;
+  route?: RouteLocationNormalizedLoaded;
 }
 
-export interface SidebarStateController {
-  state: ComputedRef<SidebarViewState>;
-  view: DeepReadonly<Ref<SidebarView>>;
-  selectedConversationId: ComputedRef<string | null>;
-  selectedConversation: ComputedRef<ChatSession | null>;
-  isNavigationView: ComputedRef<boolean>;
-  isFocusedConversationView: ComputedRef<boolean>;
-  openNavigation: () => void;
-  openConversation: (conversationId: string) => boolean;
-  returnToNavigation: () => void;
-  syncAfterConversationDeleted: (wasActive: boolean) => void;
+export interface SidebarNavigationController {
+  activeLayer: ComputedRef<NavigationLayer>;
+  showSidebarChrome: ComputedRef<boolean>;
+  isNavigationRoute: ComputedRef<boolean>;
+  isConversationRoute: ComputedRef<boolean>;
+  routeConversationId: ComputedRef<string | null>;
+  openNavigation: () => Promise<NavigationFailure | void | undefined>;
+  openConversation: (conversationId: string) => Promise<boolean>;
+  openSettings: () => Promise<NavigationFailure | void | undefined>;
+  openSettingsSurface: (surface: SettingsSurfaceKey) => Promise<NavigationFailure | void | undefined>;
+  openPlayground: () => Promise<NavigationFailure | void | undefined>;
+  navigateBack: () => Promise<NavigationFailure | void | undefined>;
+  syncAfterConversationDeleted: (wasActive: boolean) => Promise<void>;
 }
+
+const SURFACE_ROUTE_MAP: Record<SettingsSurfaceKey, string> = {
+  language: ROUTE_NAMES.settingsLanguage,
+  subscription: ROUTE_NAMES.settingsSubscription,
+  appearance: ROUTE_NAMES.settingsAppearance,
+};
 
 /**
- * Centralized Sidebar view state for Stage 2 navigation architecture.
+ * Route-derived Sidebar navigation helper for Stage 3.
  *
- * Keeps Sidebar view transitions ('navigation' vs 'conversation') independent from
- * Sidebar open/closed visibility and viewport sizing in useAppLayout, while referencing
- * useConversations as the single source of truth for conversation selection and data.
+ * Vue Router is the single source of truth for Sidebar navigation state; no separate
+ * sidebarView ref exists that could disagree with the active route.
  */
-export function useSidebarState(options: UseSidebarStateOptions): SidebarStateController {
+export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigationController {
+  const router = options.router ?? useRouter();
+  const activeRoute = computed<RouteLocationNormalizedLoaded>(
+    () => options.route ?? router.currentRoute.value,
+  );
   const { conversations } = options;
 
-  const view = ref<SidebarView>(options.initialView ?? 'navigation');
-
-  const selectedConversationId = computed<string | null>(
-    () => conversations.activeConversationId.value,
+  const activeLayer = computed<NavigationLayer>(
+    () => activeRoute.value.meta.layer ?? 'secondary',
   );
 
-  const selectedConversation = computed<ChatSession | null>(
-    () => conversations.activeConversation.value,
+  const showSidebarChrome = computed<boolean>(() =>
+    Boolean(activeRoute.value.meta.showSidebarChrome),
   );
 
-  const isNavigationView = computed<boolean>(
-    () => view.value === 'navigation' || selectedConversation.value === null,
+  const isNavigationRoute = computed<boolean>(
+    () => activeRoute.value.name === ROUTE_NAMES.navigation,
   );
 
-  const isFocusedConversationView = computed<boolean>(
-    () => view.value === 'conversation' && selectedConversation.value !== null,
+  const isConversationRoute = computed<boolean>(
+    () => activeRoute.value.name === ROUTE_NAMES.conversation,
   );
 
-  const state = computed<SidebarViewState>(() => ({
-    view: isFocusedConversationView.value ? 'conversation' : 'navigation',
-    selectedConversationId: selectedConversationId.value,
-  }));
+  const routeConversationId = computed<string | null>(() =>
+    extractConversationIdParam(activeRoute.value),
+  );
 
-  function openNavigation(): void {
-    view.value = 'navigation';
+  function openNavigation(): Promise<NavigationFailure | void | undefined> {
+    return router.push({ name: ROUTE_NAMES.navigation });
   }
 
-  function openConversation(conversationId: string): boolean {
-    const selected = conversations.selectConversation(conversationId);
-    if (!selected) {
+  async function openConversation(conversationId: string): Promise<boolean> {
+    if (!conversations.getConversationById(conversationId)) {
       return false;
     }
-    view.value = 'conversation';
+    conversations.selectConversation(conversationId);
+    await router.push({
+      name: ROUTE_NAMES.conversation,
+      params: { conversationId },
+    });
     return true;
   }
 
-  function returnToNavigation(): void {
-    view.value = 'navigation';
+  function openSettings(): Promise<NavigationFailure | void | undefined> {
+    return router.push({ name: ROUTE_NAMES.settings });
   }
 
-  function syncAfterConversationDeleted(wasActive: boolean): void {
-    if (!wasActive || view.value !== 'conversation') {
+  function openSettingsSurface(
+    surface: SettingsSurfaceKey,
+  ): Promise<NavigationFailure | void | undefined> {
+    return router.push({ name: SURFACE_ROUTE_MAP[surface] });
+  }
+
+  function openPlayground(): Promise<NavigationFailure | void | undefined> {
+    return router.push({ name: ROUTE_NAMES.playground });
+  }
+
+  function navigateBack(): Promise<NavigationFailure | void | undefined> {
+    return router.push(resolveBackTarget(activeRoute.value));
+  }
+
+  async function syncAfterConversationDeleted(wasActive: boolean): Promise<void> {
+    if (!wasActive || !isConversationRoute.value) {
       return;
     }
-    const active = conversations.activeConversation.value;
-    if (!active || active.messages.length === 0) {
-      view.value = 'navigation';
+    const nextActive = conversations.activeConversation.value;
+    if (nextActive && nextActive.messages.length > 0) {
+      await router.replace({
+        name: ROUTE_NAMES.conversation,
+        params: { conversationId: nextActive.id },
+      });
+      return;
     }
+    await router.replace({ name: ROUTE_NAMES.navigation });
   }
 
   return {
-    state,
-    view: readonly(view),
-    selectedConversationId,
-    selectedConversation,
-    isNavigationView,
-    isFocusedConversationView,
+    activeLayer,
+    showSidebarChrome,
+    isNavigationRoute,
+    isConversationRoute,
+    routeConversationId,
     openNavigation,
     openConversation,
-    returnToNavigation,
+    openSettings,
+    openSettingsSurface,
+    openPlayground,
+    navigateBack,
     syncAfterConversationDeleted,
   };
 }

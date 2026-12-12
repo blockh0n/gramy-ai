@@ -6,7 +6,7 @@ interface Props {
 defineProps<Props>();
 
 const emit = defineEmits<{
-  (e: 'open-profile-settings'): void;
+  (e: 'open-profile'): void;
 }>();
 </script>
 
@@ -15,8 +15,8 @@ const emit = defineEmits<{
     <button
       type="button"
       class="sidebar-user-profile__trigger"
-      aria-label="Open workspace settings and plan"
-      @click="emit('open-profile-settings')"
+      aria-label="Open workspace subscription settings"
+      @click="emit('open-profile')"
     >
       <span class="sidebar-user-profile__avatar" aria-hidden="true">
         <svg

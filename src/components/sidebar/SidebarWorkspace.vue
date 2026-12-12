@@ -1,51 +1,35 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, type DeepReadonly } from 'vue';
-import type { SidebarView } from '@/composables/useSidebarState';
-import type { DeletedConversationSnapshot } from '@/composables/useConversations';
-import type { ChatSession } from '@/types/conversation';
-import type { SettingsSectionId } from '@/types/settings';
+import { onMounted, onUnmounted } from 'vue';
+import { RouterView } from 'vue-router';
+import { useSidebarState } from '@/composables/useSidebarState';
+import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
+import { resolveSecondaryTransitionKey } from '@/router/navigation';
 import SidebarApplicationMenu from './SidebarApplicationMenu.vue';
 import SidebarNavigationContent from './SidebarNavigationContent.vue';
 import SidebarUserProfile from './SidebarUserProfile.vue';
-import ConversationList from '@/components/chat/ConversationList.vue';
-import ConversationWorkspace from '@/components/chat/ConversationWorkspace.vue';
 
-interface Props {
-  isOpen: boolean;
-  isMobile: boolean;
-  sidebarView: SidebarView;
-  sessions: readonly ChatSession[];
-  activeConversation: ChatSession | null;
-  activeConversationId: string | null;
-  pendingUndo: DeepReadonly<DeletedConversationSnapshot> | null;
-  characterName: string;
-  planName: string;
+const { layout, conversations, appSettings } = useWorkspaceContext();
+const sidebarState = useSidebarState({ conversations });
+
+function handleNewConversation(): void {
+  conversations.createConversation(true);
+  void sidebarState.openNavigation();
+  if (layout.isMobile.value) {
+    layout.closeSidebar();
+  }
 }
 
-const props = defineProps<Props>();
-
-const emit = defineEmits<{
-  (e: 'close'): void;
-  (e: 'new-conversation'): void;
-  (e: 'select-conversation', id: string): void;
-  (e: 'back-to-navigation'): void;
-  (e: 'rename-conversation', id: string, title: string): void;
-  (e: 'delete-conversation', id: string): void;
-  (e: 'undo-delete'): void;
-  (e: 'dismiss-undo'): void;
-  (e: 'open-settings', section?: SettingsSectionId): void;
-}>();
-
-const isFocusedConversation = computed(
-  () => props.sidebarView === 'conversation' && props.activeConversation !== null,
-);
-
 function handleGlobalKeyDown(event: KeyboardEvent): void {
-  if (!props.isOpen || !props.isMobile || event.key !== 'Escape' || event.defaultPrevented) {
+  if (
+    !layout.sidebarOpen.value ||
+    !layout.isMobile.value ||
+    event.key !== 'Escape' ||
+    event.defaultPrevented
+  ) {
     return;
   }
   event.preventDefault();
-  emit('close');
+  layout.closeSidebar();
 }
 
 onMounted(() => {
@@ -59,68 +43,48 @@ onUnmounted(() => {
 
 <template>
   <div class="sidebar-workspace" aria-label="Sidebar workspace">
-    <Transition name="sidebar-view" mode="out-in">
-      <!-- DEFAULT NAVIGATION VIEW: Application Menu + Conversations + User Profile -->
-      <div
-        v-if="!isFocusedConversation"
-        key="navigation"
-        class="sidebar-workspace__pane"
-      >
-        <SidebarApplicationMenu
-          :character-name="characterName"
-          @close="emit('close')"
-          @new-conversation="emit('new-conversation')"
-          @open-settings="emit('open-settings', $event)"
-        />
+    <SidebarApplicationMenu
+      v-if="sidebarState.showSidebarChrome.value"
+      :character-name="appSettings.displayName.value"
+      @close="layout.closeSidebar()"
+      @new-conversation="handleNewConversation"
+      @open-settings="sidebarState.openSettings()"
+      @open-playground="sidebarState.openPlayground()"
+    />
 
-        <SidebarNavigationContent>
-          <ConversationList
-            :is-open="isOpen"
-            :sessions="sessions"
-            :active-conversation-id="activeConversationId"
-            @new-conversation="emit('new-conversation')"
-            @select-conversation="emit('select-conversation', $event)"
-            @rename-conversation="(id, title) => emit('rename-conversation', id, title)"
-            @delete-conversation="emit('delete-conversation', $event)"
+    <SidebarNavigationContent>
+      <RouterView v-slot="{ Component, route: activeRoute }">
+        <Transition name="sidebar-view" mode="out-in">
+          <component
+            :is="Component"
+            v-if="Component"
+            :key="resolveSecondaryTransitionKey(activeRoute)"
           />
-        </SidebarNavigationContent>
+        </Transition>
+      </RouterView>
+    </SidebarNavigationContent>
 
-        <SidebarUserProfile
-          :plan-name="planName"
-          @open-profile-settings="emit('open-settings', 'subscription')"
-        />
-      </div>
-
-      <!-- FOCUSED CONVERSATION VIEW: Full-height Conversation Workspace -->
-      <div
-        v-else-if="activeConversation"
-        key="conversation"
-        class="sidebar-workspace__pane"
-      >
-        <SidebarNavigationContent>
-          <ConversationWorkspace
-            :is-open="isOpen"
-            :active-conversation="activeConversation"
-            :character-name="characterName"
-            @back="emit('back-to-navigation')"
-            @close="emit('close')"
-            @rename-conversation="(id, title) => emit('rename-conversation', id, title)"
-            @delete-conversation="emit('delete-conversation', $event)"
-          />
-        </SidebarNavigationContent>
-      </div>
-    </Transition>
+    <SidebarUserProfile
+      v-if="sidebarState.showSidebarChrome.value"
+      :plan-name="appSettings.currentPlanMeta.value.name"
+      @open-profile="sidebarState.openSettingsSurface('subscription')"
+    />
 
     <!-- Safe undo bar after deleting a conversation -->
     <Transition name="undo-fade">
-      <div v-if="pendingUndo" class="sidebar-workspace__undo" role="status" aria-live="polite">
+      <div
+        v-if="conversations.pendingUndo.value"
+        class="sidebar-workspace__undo"
+        role="status"
+        aria-live="polite"
+      >
         <span class="sidebar-workspace__undo-text">
-          Deleted “{{ pendingUndo.session.title }}”
+          Deleted “{{ conversations.pendingUndo.value.session.title }}”
         </span>
         <button
           type="button"
           class="sidebar-workspace__undo-action"
-          @click="emit('undo-delete')"
+          @click="conversations.undoDelete()"
         >
           Undo
         </button>
@@ -128,7 +92,7 @@ onUnmounted(() => {
           type="button"
           class="sidebar-workspace__undo-dismiss"
           aria-label="Dismiss"
-          @click="emit('dismiss-undo')"
+          @click="conversations.dismissUndo()"
         >
           ×
         </button>
@@ -147,15 +111,6 @@ onUnmounted(() => {
   min-height: 0;
   overflow: hidden;
   color: $color-text-primary;
-
-  &__pane {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
 
   &__undo {
     flex-shrink: 0;
