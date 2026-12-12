@@ -27,6 +27,7 @@ const {
   displayName,
   currentPlanMeta,
   setAppearance,
+  setCharacterSize,
   selectSubscriptionPlan,
 } = useAppSettings();
 const conversations = useConversations();
@@ -67,6 +68,7 @@ provideWorkspaceContext({
     resolvedTheme,
     currentPlanMeta,
     setAppearance,
+    setCharacterSize,
     selectSubscriptionPlan,
   },
   sendMessage: handleSubmitMessage,
@@ -235,6 +237,7 @@ const hintText = computed(() => {
               :mood="character.mood"
               :personality-traits="character.personality.value.traits"
               :character-name="displayName"
+              :character-size="settings.character.characterSize"
               :reaction-variant="character.reactionVariant"
               :reaction-nonce="character.reactionNonce"
               :micro-signal="character.microSignal"
@@ -477,6 +480,8 @@ const hintText = computed(() => {
 
 .character-anchor {
   position: relative;
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;

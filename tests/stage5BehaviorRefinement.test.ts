@@ -25,6 +25,7 @@ function createTestSettings(): AppSettings {
       soundEffects: true,
     },
     character: {
+      characterSize: 'md',
       idleAnimationsEnabled: true,
       animationIntensity: 1,
       interactionSensitivity: 1,

@@ -246,6 +246,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
           resolvedTheme: appSettings.resolvedTheme,
           currentPlanMeta: appSettings.currentPlanMeta,
           setAppearance: appSettings.setAppearance,
+          setCharacterSize: appSettings.setCharacterSize,
           selectSubscriptionPlan: appSettings.selectSubscriptionPlan,
         },
         sendMessage: (text: string) => {

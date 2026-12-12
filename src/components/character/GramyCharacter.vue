@@ -10,6 +10,8 @@ import type {
   SpeakingSignal,
 } from '@/types/character';
 import type { PersonalityTraits } from '@/types/companion';
+import type { CharacterSize } from '@/types/settings';
+import { getCharacterScaleFactor, normalizeCharacterSize } from '@/core/characterScale';
 import {
   STATIC_CLOUD_PATH,
   useCharacterAnimation,
@@ -21,6 +23,7 @@ interface Props {
   mood: DeepReadonly<Ref<CharacterMood>> | CharacterMood;
   personalityTraits?: DeepReadonly<Ref<PersonalityTraits>> | PersonalityTraits;
   characterName?: string;
+  characterSize?: DeepReadonly<Ref<CharacterSize>> | CharacterSize;
   reactionVariant: DeepReadonly<Ref<ReactionVariant>> | ReactionVariant;
   reactionNonce: DeepReadonly<Ref<number>> | number;
   microSignal: DeepReadonly<Ref<MicroAnimationSignal>>;
@@ -41,6 +44,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   characterName: 'Gramy',
+  characterSize: 'md',
   avoidPointer: false,
   thinkingBubblesVisible: false,
   dragDisabled: false,
@@ -98,6 +102,16 @@ const personalityTraitsRef = computed<PersonalityTraits | undefined>(() => {
     : props.personalityTraits;
 });
 const dragDisabledRef = computed<boolean>(() => Boolean(props.dragDisabled));
+const characterSizeRef = computed<CharacterSize>(() => {
+  const raw =
+    typeof props.characterSize === 'string'
+      ? props.characterSize
+      : props.characterSize?.value;
+  return normalizeCharacterSize(raw);
+});
+const characterScaleRef = computed<number>(() =>
+  getCharacterScaleFactor(characterSizeRef.value),
+);
 
 const containerRef = ref<HTMLElement | null>(null);
 const dragWrapperRef = ref<HTMLElement | null>(null);
@@ -189,11 +203,14 @@ const ariaLabel = computed(() => {
     :class="[
       `gramy-stage--state-${stateRef}`,
       `gramy-stage--mood-${moodRef}`,
+      `gramy-stage--size-${characterSizeRef}`,
       {
         'gramy-stage--dragging': isDraggingRef,
         'gramy-stage--drag-disabled': dragDisabledRef,
       },
     ]"
+    :style="{ '--gramy-scale': String(characterScaleRef) }"
+    :data-character-size="characterSizeRef"
   >
     <!-- Soft ground shadow anchored to home stage -->
     <div ref="shadowRef" class="gramy-shadow" aria-hidden="true" />
@@ -487,16 +504,33 @@ const ariaLabel = computed(() => {
 
 <style scoped lang="scss">
 .gramy-stage {
+  --gramy-base-size: clamp(210px, 34vmin, 336px);
+  --gramy-scale: 1;
+  --gramy-max-size: clamp(132px, 44dvh, 420px);
+  --gramy-resolved-size: min(
+    calc(var(--gramy-base-size) * var(--gramy-scale)),
+    100%,
+    var(--gramy-max-size)
+  );
+
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: clamp(210px, 34vmin, 336px);
-  height: clamp(210px, 34vmin, 336px);
+  width: var(--gramy-resolved-size);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  transition: width 240ms $ease-out-expo;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+
+  @include reduced-motion {
+    transition: none;
+  }
 
   &--state-sleeping,
   &--mood-sad,

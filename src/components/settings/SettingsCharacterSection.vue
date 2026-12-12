@@ -1,15 +1,70 @@
 <script setup lang="ts">
-import type { AppSettings } from '@/types/settings';
+import { CHARACTER_SIZE_OPTIONS } from '@/core/characterScale';
+import type { AppSettings, CharacterSize } from '@/types/settings';
 
 interface Props {
   settings: AppSettings;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+
+function selectCharacterSize(size: CharacterSize): void {
+  props.settings.character.characterSize = size;
+}
 </script>
 
 <template>
   <div class="settings-section">
+    <div class="setting-row setting-row--stacked">
+      <div class="setting-row__info">
+        <span id="setting-character-size-label" class="setting-row__label">Character Size</span>
+        <p class="setting-row__desc">
+          Choose the preferred size of your character.
+        </p>
+      </div>
+
+      <div
+        class="size-option-list"
+        role="radiogroup"
+        aria-labelledby="setting-character-size-label"
+      >
+        <button
+          v-for="opt in CHARACTER_SIZE_OPTIONS"
+          :key="opt.id"
+          type="button"
+          role="radio"
+          :aria-checked="settings.character.characterSize === opt.id"
+          class="size-option-card"
+          :class="{
+            'size-option-card--active': settings.character.characterSize === opt.id,
+          }"
+          :data-size-option="opt.id"
+          @click="selectCharacterSize(opt.id)"
+        >
+          <span
+            class="size-option-card__preview"
+            :class="`size-option-card__preview--${opt.id}`"
+            aria-hidden="true"
+          />
+          <div class="size-option-card__content">
+            <div class="size-option-card__head">
+              <div class="size-option-card__titles">
+                <span class="size-option-card__title">{{ opt.label }}</span>
+                <span class="size-option-card__code">{{ opt.shortLabel }}</span>
+              </div>
+              <span
+                v-if="settings.character.characterSize === opt.id"
+                class="size-option-card__active"
+              >
+                Active
+              </span>
+            </div>
+            <span class="size-option-card__desc">{{ opt.description }}</span>
+          </div>
+        </button>
+      </div>
+    </div>
+
     <div class="setting-row">
       <div class="setting-row__info">
         <span class="setting-row__label">Idle animations</span>
@@ -154,6 +209,122 @@ defineProps<Props>();
     font-weight: 600;
     color: $color-accent-text;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+.size-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.size-option-card {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: $radius-sm;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color $duration-fast $ease-out-expo,
+    background-color $duration-fast $ease-out-expo;
+
+  &:hover {
+    border-color: $color-border-hover;
+    background-color: var(--control-subtle-hover);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &--active {
+    border-color: $color-border-focus;
+    background: linear-gradient(
+      180deg,
+      rgba($color-lavender-300, 0.14) 0%,
+      var(--control-subtle-hover) 100%
+    );
+
+    .size-option-card__preview {
+      background-color: $color-accent-surface;
+      border-color: transparent;
+    }
+  }
+
+  &__preview {
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 1.5px solid $color-border-hover;
+    background-color: var(--control-subtle-hover);
+    transition:
+      background-color $duration-fast $ease-out-expo,
+      border-color $duration-fast $ease-out-expo;
+
+    &--sm {
+      width: 12px;
+      height: 12px;
+    }
+
+    &--md {
+      width: 16px;
+      height: 16px;
+    }
+
+    &--lg {
+      width: 21px;
+      height: 21px;
+    }
+  }
+
+  &__content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__titles {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: 600;
+    color: $color-text-primary;
+  }
+
+  &__code {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: $color-text-muted;
+  }
+
+  &__active {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: $color-accent-text;
+  }
+
+  &__desc {
+    font-size: $font-size-xs;
+    line-height: 1.4;
+    color: $color-text-secondary;
   }
 }
 

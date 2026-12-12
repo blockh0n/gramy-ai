@@ -3,7 +3,12 @@ import type { AppLayoutController } from '@/composables/useAppLayout';
 import type { CharacterController } from '@/composables/useCharacter';
 import type { CompanionIntelligenceController } from '@/composables/useCompanionIntelligence';
 import type { ConversationWorkspaceController } from '@/composables/useConversations';
-import type { AppSettings, SubscriptionPlan, ThemeAppearance } from '@/types/settings';
+import type {
+  AppSettings,
+  CharacterSize,
+  SubscriptionPlan,
+  ThemeAppearance,
+} from '@/types/settings';
 
 export interface WorkspaceContextValue {
   layout: AppLayoutController;
@@ -16,6 +21,7 @@ export interface WorkspaceContextValue {
     resolvedTheme: ComputedRef<'dark' | 'light'>;
     currentPlanMeta: ComputedRef<SubscriptionPlan>;
     setAppearance: (appearance: ThemeAppearance) => void;
+    setCharacterSize: (size: CharacterSize) => void;
     selectSubscriptionPlan: (planId: AppSettings['subscription']['currentPlan']) => void;
   };
   sendMessage: (rawMessage: string) => void;

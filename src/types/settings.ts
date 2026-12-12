@@ -1,5 +1,7 @@
 export type ThemeAppearance = 'dark' | 'light' | 'system';
 
+export type CharacterSize = 'sm' | 'md' | 'lg';
+
 export type ResponseStyle = 'friendly' | 'concise' | 'playful' | 'thoughtful';
 
 export type ResponseLength = 'short' | 'balanced' | 'detailed';
@@ -32,6 +34,7 @@ export interface AppSettings {
     soundEffects: boolean;
   };
   character: {
+    characterSize: CharacterSize;
     idleAnimationsEnabled: boolean;
     animationIntensity: number;
     interactionSensitivity: number;
