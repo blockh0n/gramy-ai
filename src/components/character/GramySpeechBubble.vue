@@ -73,7 +73,7 @@ function handleComplete(id: number): void {
 
 .speech-bubble {
   position: relative;
-  max-width: min(420px, 90vw);
+  max-width: min(420px, 100%);
   padding: 14px 20px;
   border-radius: 22px;
   background: linear-gradient(

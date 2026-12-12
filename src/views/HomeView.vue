@@ -1,37 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
+import { useAppLayout } from '@/composables/useAppLayout';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useConversations } from '@/composables/useConversations';
+import { useSidebarState } from '@/composables/useSidebarState';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import { useVoiceDemo } from '@/composables/useVoiceDemo';
 import type { SettingsSectionId } from '@/types/settings';
+import AppLayout from '@/components/layout/AppLayout.vue';
+import SidebarWorkspace from '@/components/sidebar/SidebarWorkspace.vue';
 import GramyCharacter from '@/components/character/GramyCharacter.vue';
 import GramySpeechBubble from '@/components/character/GramySpeechBubble.vue';
 import GramyChatInput from '@/components/chat/GramyChatInput.vue';
-import ConversationWorkspace from '@/components/chat/ConversationWorkspace.vue';
 import GramyVoiceBar from '@/components/voice/GramyVoiceBar.vue';
 import CharacterStatus from '@/components/ui/CharacterStatus.vue';
 import CharacterPlayground from '@/components/ui/CharacterPlayground.vue';
 import SettingsModal from '@/components/settings/SettingsModal.vue';
 
-const MOBILE_BREAKPOINT_PX = 900;
-
-const { settings, displayName, selectSubscriptionPlan } = useAppSettings();
+const layout = useAppLayout();
+const { settings, displayName, currentPlanMeta, selectSubscriptionPlan } = useAppSettings();
 const conversations = useConversations();
+const sidebarState = useSidebarState({ conversations });
 
-const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
-const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 800);
-const isMobileViewport = computed(() => viewportWidth.value <= MOBILE_BREAKPOINT_PX);
-
-// Desktop starts with the subtle two-region workspace open; mobile defaults to full Companion View
-const isSidebarOpen = ref(
-  typeof window !== 'undefined' ? window.innerWidth > MOBILE_BREAKPOINT_PX : true,
-);
-const sidebarViewMode = ref<'list' | 'transcript'>('list');
-
-const isMobileDrawerOpen = computed(() => isMobileViewport.value && isSidebarOpen.value);
-const suppressSpeechBubble = computed(() => isSidebarOpen.value);
+const suppressSpeechBubble = computed(() => layout.sidebarOpen.value);
 
 const character = useCharacter({
   settings,
@@ -59,89 +51,37 @@ const voice = useVoiceDemo(character, settings, conversations);
 const isSettingsOpen = ref(false);
 const settingsInitialSection = ref<SettingsSectionId>('general');
 
-function handleViewportResize(): void {
-  const wasMobile = viewportWidth.value <= MOBILE_BREAKPOINT_PX;
-  viewportWidth.value = window.innerWidth;
-  viewportHeight.value = window.innerHeight;
-  const nowMobile = viewportWidth.value <= MOBILE_BREAKPOINT_PX;
-
-  // Avoid unexpectedly covering mobile viewport when resizing down from desktop
-  if (!wasMobile && nowMobile && isSidebarOpen.value) {
-    isSidebarOpen.value = false;
-  }
-}
-
-watch(isMobileDrawerOpen, (open) => {
-  if (open) {
-    character.resetPosition();
-  }
-});
-
-// Smooth compositor-only transform placing Gramy in the upper-right visible margin on mobile
-const mobileCharacterAnchorStyle = computed<Record<string, string>>(() => {
-  if (!isMobileDrawerOpen.value) {
-    return {};
-  }
-  const vw = Math.max(320, viewportWidth.value);
-  const vh = Math.max(480, viewportHeight.value);
-  const drawerW = Math.min(vw * 0.85, 400);
-  const remainingW = Math.max(48, vw - drawerW);
-  const baseStagePx = Math.max(210, Math.min(Math.min(vw, vh) * 0.34, 336));
-
-  // Center of remaining visible right strip relative to viewport horizontal center = drawerW / 2
-  const deltaX = drawerW / 2;
-  const targetCloudPx = Math.min(112, Math.max(46, remainingW * 0.86));
-  const compactScale = Math.max(0.28, Math.min(0.56, targetCloudPx / (baseStagePx * 0.76)));
-
-  const targetCenterY = Math.max(58, Math.min(96, vh * 0.1));
-  const currentCenterY = vh / 2 - 12;
-  const deltaY = targetCenterY - currentCenterY;
-
-  return {
-    '--compact-x': `${deltaX.toFixed(1)}px`,
-    '--compact-y': `${deltaY.toFixed(1)}px`,
-    '--compact-scale': compactScale.toFixed(3),
-  };
-});
-
 function openSettings(section: SettingsSectionId = 'general'): void {
   settingsInitialSection.value = section;
-  if (isMobileViewport.value) {
-    isSidebarOpen.value = false;
+  if (layout.isMobile.value) {
+    layout.closeSidebar();
   }
   isSettingsOpen.value = true;
 }
 
 function toggleSidebar(): void {
   isSettingsOpen.value = false;
-  if (isSidebarOpen.value) {
-    isSidebarOpen.value = false;
-  } else {
-    sidebarViewMode.value = 'list';
-    isSidebarOpen.value = true;
-  }
+  layout.toggleSidebar();
 }
 
 function closeSidebar(): void {
-  isSidebarOpen.value = false;
+  layout.closeSidebar();
 }
 
 function handleNewConversation(): void {
   conversations.createConversation(true);
-  sidebarViewMode.value = 'list';
-  if (isMobileViewport.value) {
-    isSidebarOpen.value = false;
+  sidebarState.returnToNavigation();
+  if (layout.isMobile.value) {
+    layout.closeSidebar();
   }
 }
 
 function handleSelectConversation(conversationId: string): void {
-  if (conversations.selectConversation(conversationId)) {
-    sidebarViewMode.value = 'transcript';
-  }
+  sidebarState.openConversation(conversationId);
 }
 
-function handleBackToList(): void {
-  sidebarViewMode.value = 'list';
+function handleBackToNavigation(): void {
+  sidebarState.returnToNavigation();
 }
 
 function handleRenameConversation(conversationId: string, title: string): void {
@@ -151,12 +91,7 @@ function handleRenameConversation(conversationId: string, title: string): void {
 function handleDeleteConversation(conversationId: string): void {
   const wasActive = conversations.activeConversationId.value === conversationId;
   conversations.deleteConversation(conversationId);
-  if (wasActive && sidebarViewMode.value === 'transcript') {
-    const active = conversations.activeConversation.value;
-    if (!active || active.messages.length === 0) {
-      sidebarViewMode.value = 'list';
-    }
-  }
+  sidebarState.syncAfterConversationDeleted(wasActive);
 }
 
 function handleSubmitMessage(rawMessage: string): void {
@@ -165,9 +100,6 @@ function handleSubmitMessage(rawMessage: string): void {
     return;
   }
   const activeId = conversations.ensureActiveConversationId();
-  if (isSidebarOpen.value && sidebarViewMode.value === 'list') {
-    sidebarViewMode.value = 'transcript';
-  }
   void intelligence.sendMessage(trimmed, {
     conversationId: activeId,
     channel: 'text',
@@ -215,62 +147,54 @@ const hintText = computed(() => {
   return `Tap, pet, or drag ${displayName.value} anytime`;
 });
 
-onMounted(() => {
-  window.addEventListener('resize', handleViewportResize, { passive: true });
-});
-
-onUnmounted(() => {
-  window.removeEventListener('resize', handleViewportResize);
-});
 </script>
 
 <template>
-  <div
-    class="home-view"
-    :class="{
-      'home-view--dragging': character.isDragging.value,
-      'home-view--mobile-drawer-open': isMobileDrawerOpen,
-    }"
+  <AppLayout
+    :sidebar-open="layout.sidebarOpen.value"
+    :sidebar-width="layout.sidebarWidth.value"
+    :viewport-mode="layout.viewportMode.value"
+    :is-resizing="layout.isResizing.value"
+    @close-sidebar="closeSidebar"
   >
-    <!-- Left Region (Desktop) / Overlay Drawer (Mobile): Conversation Workspace -->
-    <ConversationWorkspace
-      :is-open="isSidebarOpen"
-      :is-mobile="isMobileViewport"
-      :view-mode="sidebarViewMode"
-      :sessions="conversations.sortedSessions.value"
-      :active-conversation="conversations.activeConversation.value"
-      :active-conversation-id="conversations.activeConversationId.value"
-      :pending-undo="conversations.pendingUndo.value"
-      :character-name="displayName"
-      @close="closeSidebar"
-      @new-conversation="handleNewConversation"
-      @select-conversation="handleSelectConversation"
-      @back-to-list="handleBackToList"
-      @rename-conversation="handleRenameConversation"
-      @delete-conversation="handleDeleteConversation"
-      @undo-delete="conversations.undoDelete"
-      @dismiss-undo="conversations.dismissUndo"
-    />
+    <template #sidebar>
+      <SidebarWorkspace
+        :is-open="layout.sidebarOpen.value"
+        :is-mobile="layout.isMobile.value"
+        :sidebar-view="sidebarState.view.value"
+        :sessions="conversations.sortedSessions.value"
+        :active-conversation="conversations.activeConversation.value"
+        :active-conversation-id="sidebarState.selectedConversationId.value"
+        :pending-undo="conversations.pendingUndo.value"
+        :character-name="displayName"
+        :plan-name="currentPlanMeta.name"
+        @close="closeSidebar"
+        @new-conversation="handleNewConversation"
+        @select-conversation="handleSelectConversation"
+        @back-to-navigation="handleBackToNavigation"
+        @rename-conversation="handleRenameConversation"
+        @delete-conversation="handleDeleteConversation"
+        @undo-delete="conversations.undoDelete"
+        @dismiss-undo="conversations.dismissUndo"
+        @open-settings="openSettings"
+      />
+    </template>
 
-    <!-- Right Region (Desktop) / Primary Stage (Mobile): Companion View -->
-    <div class="companion-region">
+    <template #primary>
+      <div
+        class="companion-region"
+        :class="{ 'companion-region--dragging': character.isDragging.value }"
+      >
       <header class="home-header">
-        <div class="home-header__identity">
-          <h1 class="brand-mark">{{ displayName }} AI</h1>
-          <CharacterStatus
-            :status="character.statusMeta.value"
-            :mood="character.moodMeta.value"
-          />
-        </div>
-
-        <div class="home-header__actions">
+        <div class="home-header__left">
           <button
             type="button"
-            class="header-icon-btn"
-            :class="{ 'header-icon-btn--active': isSidebarOpen }"
-            aria-label="Conversations"
-            title="Conversations"
-            :aria-expanded="isSidebarOpen"
+            class="header-icon-btn header-icon-btn--sidebar"
+            :class="{ 'header-icon-btn--active': layout.sidebarOpen.value }"
+            :aria-label="layout.sidebarOpen.value ? 'Close sidebar' : 'Open sidebar'"
+            :title="layout.sidebarOpen.value ? 'Close sidebar' : 'Open sidebar'"
+            :aria-expanded="layout.sidebarOpen.value"
+            aria-controls="app-sidebar-region"
             @click="toggleSidebar"
           >
             <svg
@@ -284,7 +208,15 @@ onUnmounted(() => {
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <path
+                v-if="layout.sidebarOpen.value"
+                d="M3 6a3 3 0 0 1 3-3h3v18H6a3 3 0 0 1-3-3V6Z"
+                fill="currentColor"
+                fill-opacity="0.22"
+                stroke="none"
+              />
+              <path d="M9 3v18" />
             </svg>
             <span
               v-if="conversations.sortedSessions.value.length > 0"
@@ -294,6 +226,16 @@ onUnmounted(() => {
             </span>
           </button>
 
+          <div class="home-header__identity">
+            <h1 class="brand-mark">{{ displayName }} AI</h1>
+            <CharacterStatus
+              :status="character.statusMeta.value"
+              :mood="character.moodMeta.value"
+            />
+          </div>
+        </div>
+
+        <div class="home-header__actions">
           <button
             type="button"
             class="header-icon-btn"
@@ -330,11 +272,7 @@ onUnmounted(() => {
             @typing-complete="character.handleSpeechTypingComplete"
           />
 
-          <div
-            class="character-anchor"
-            :class="{ 'character-anchor--mobile-compact': isMobileDrawerOpen }"
-            :style="mobileCharacterAnchorStyle"
-          >
+          <div class="character-anchor">
             <GramyCharacter
               :state="character.state"
               :mood="character.mood"
@@ -345,7 +283,7 @@ onUnmounted(() => {
               :typing-progress="character.typingProgress"
               :is-dragging="character.isDragging"
               :avoid-pointer="character.avoidPointer"
-              :drag-disabled="isMobileDrawerOpen"
+              :drag-disabled="layout.isMobile.value && layout.sidebarOpen.value"
               :animation-intensity="character.animationIntensity"
               :idle-animations-enabled="character.idleAnimationsEnabled"
               :interaction-sensitivity="character.interactionSensitivity"
@@ -376,7 +314,6 @@ onUnmounted(() => {
                 !character.isDragging.value &&
                 !voice.isVoiceActive.value &&
                 !isActiveConversationGenerating,
-              'interaction-hint--hidden': isMobileDrawerOpen,
             }"
           >
             {{ hintText }}
@@ -446,83 +383,76 @@ onUnmounted(() => {
           </Transition>
         </div>
       </footer>
-    </div>
 
-    <SettingsModal
-      :is-open="isSettingsOpen"
-      :settings="settings"
-      :initial-section="settingsInitialSection"
-      :provider-catalog="intelligence.diagnostics.value.providerCatalog"
-      :provider-mode="intelligence.providerMode.value"
-      :context-overview="intelligence.diagnostics.value.currentContextOverview"
-      :latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"
-      @close="isSettingsOpen = false"
-      @select-plan="selectSubscriptionPlan"
-      @select-backend-provider="intelligence.selectBackendProvider"
-      @select-backend-model="intelligence.selectBackendModel"
-      @refresh-providers="intelligence.refreshProviders"
-    />
+      <CharacterPlayground
+          :active-state="character.state.value"
+          :pinned-state="character.pinnedState.value"
+          :active-mood="character.mood.value"
+          :pinned-mood="character.pinnedMood.value"
+          :animation-intensity="character.animationIntensity.value"
+          :is-dragging="character.isDragging.value"
+          :diagnostics="character.diagnostics.value"
+          :conversation-diagnostics="conversations.diagnostics.value"
+          :personality-id="character.personality.value.id"
+          :intelligence-diagnostics="intelligence.diagnostics.value"
+          :mock-fault-mode="intelligence.mockFaultMode.value"
+          @select-state="character.setPinnedState"
+          @select-mood="character.setPinnedMood"
+          @update-intensity="character.animationIntensity.value = $event"
+          @dispatch-event="character.dispatchEvent"
+          @trigger-autonomous="character.triggerAutonomousAction"
+          @trigger-thought="character.triggerAutonomousThought"
+          @simulate-inactivity="character.simulateInactivity"
+          @simulate-return="character.simulateUserReturn"
+          @simulate-shaking="character.simulateShaking"
+          @simulate-petting="character.simulatePetting"
+          @reset-tolerance="character.resetInteractionTolerance"
+          @simulate-positive="character.simulatePositiveInteraction"
+          @simulate-negative="character.simulateNegativeInteraction"
+          @adjust-comfort="character.adjustComfort"
+          @trigger-recovery="character.triggerEmotionalRecovery"
+          @reset-continuity="character.resetEmotionalContext"
+          @select-personality="character.setPersonalityProfile"
+          @select-provider-mode="intelligence.setProviderMode"
+          @open-ai-settings="openSettings('assistant')"
+          @refresh-providers="intelligence.refreshProviders"
+          @refresh-cloudflare-diagnostics="intelligence.refreshCloudflareDiagnostics"
+          @run-cloudflare-diagnostic-test="intelligence.runCloudflareDiagnosticTest"
+          @select-context-window="intelligence.setContextWindowSize"
+          @select-mock-fault="intelligence.setMockFaultMode"
+          @refresh-backend-health="intelligence.refreshBackendHealth"
+          @send-test-message="handleSubmitMessage"
+          @reset-default="character.resetToDefault"
+        />
+      </div>
+    </template>
+  </AppLayout>
 
-    <CharacterPlayground
-      :active-state="character.state.value"
-      :pinned-state="character.pinnedState.value"
-      :active-mood="character.mood.value"
-      :pinned-mood="character.pinnedMood.value"
-      :animation-intensity="character.animationIntensity.value"
-      :is-dragging="character.isDragging.value"
-      :diagnostics="character.diagnostics.value"
-      :conversation-diagnostics="conversations.diagnostics.value"
-      :personality-id="character.personality.value.id"
-      :intelligence-diagnostics="intelligence.diagnostics.value"
-      :mock-fault-mode="intelligence.mockFaultMode.value"
-      @select-state="character.setPinnedState"
-      @select-mood="character.setPinnedMood"
-      @update-intensity="character.animationIntensity.value = $event"
-      @dispatch-event="character.dispatchEvent"
-      @trigger-autonomous="character.triggerAutonomousAction"
-      @trigger-thought="character.triggerAutonomousThought"
-      @simulate-inactivity="character.simulateInactivity"
-      @simulate-return="character.simulateUserReturn"
-      @simulate-shaking="character.simulateShaking"
-      @simulate-petting="character.simulatePetting"
-      @reset-tolerance="character.resetInteractionTolerance"
-      @simulate-positive="character.simulatePositiveInteraction"
-      @simulate-negative="character.simulateNegativeInteraction"
-      @adjust-comfort="character.adjustComfort"
-      @trigger-recovery="character.triggerEmotionalRecovery"
-      @reset-continuity="character.resetEmotionalContext"
-      @select-personality="character.setPersonalityProfile"
-      @select-provider-mode="intelligence.setProviderMode"
-      @open-ai-settings="openSettings('assistant')"
-      @refresh-providers="intelligence.refreshProviders"
-      @refresh-cloudflare-diagnostics="intelligence.refreshCloudflareDiagnostics"
-      @run-cloudflare-diagnostic-test="intelligence.runCloudflareDiagnosticTest"
-      @select-context-window="intelligence.setContextWindowSize"
-      @select-mock-fault="intelligence.setMockFaultMode"
-      @refresh-backend-health="intelligence.refreshBackendHealth"
-      @send-test-message="handleSubmitMessage"
-      @reset-default="character.resetToDefault"
-    />
-  </div>
+  <SettingsModal
+    :is-open="isSettingsOpen"
+    :settings="settings"
+    :initial-section="settingsInitialSection"
+    :provider-catalog="intelligence.diagnostics.value.providerCatalog"
+    :provider-mode="intelligence.providerMode.value"
+    :context-overview="intelligence.diagnostics.value.currentContextOverview"
+    :latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"
+    @close="isSettingsOpen = false"
+    @select-plan="selectSubscriptionPlan"
+    @select-backend-provider="intelligence.selectBackendProvider"
+    @select-backend-model="intelligence.selectBackendModel"
+    @refresh-providers="intelligence.refreshProviders"
+  />
 </template>
 
 <style scoped lang="scss">
-.home-view {
+.companion-region {
   position: relative;
   width: 100%;
-  height: 100dvh;
-  display: flex;
-  flex-direction: row;
-  background:
-    radial-gradient(
-      62% 54% at 50% 47%,
-      var(--stage-radial-inner) 0%,
-      var(--stage-radial-mid) 45%,
-      transparent 76%
-    ),
-    $color-bg-base;
-  overflow: hidden;
-  transition: background-color $duration-base $ease-out-expo;
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
 
   &--dragging {
     user-select: none;
@@ -531,33 +461,34 @@ onUnmounted(() => {
   }
 }
 
-.companion-region {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-}
-
 .home-header {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 22px 32px;
-  z-index: 10;
+  padding: calc(22px + env(safe-area-inset-top, 0px)) calc(32px + env(safe-area-inset-right, 0px))
+    22px calc(24px + env(safe-area-inset-left, 0px));
+  z-index: 25;
 
   @include mobile-only {
-    padding: 16px 16px 12px;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+      12px calc(16px + env(safe-area-inset-left, 0px));
     gap: 12px;
+  }
+
+  &__left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
   }
 
   &__identity {
     display: flex;
     align-items: baseline;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 4px 14px;
     min-width: 0;
 
     @include mobile-only {
@@ -625,6 +556,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 0 20px;
+  min-width: 0;
   min-height: 0;
 
   @include mobile-only {
@@ -634,6 +566,7 @@ onUnmounted(() => {
 
 .companion-focus {
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -645,23 +578,11 @@ onUnmounted(() => {
   }
 }
 
-// Smooth GPU-composited anchor that scales & moves Gramy to upper-right when mobile drawer opens.
-// Intentionally avoids creating a lower stacking context on ancestors so z-index: 54 stays above scrim (48).
 .character-anchor {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translate3d(0, 0, 0) scale(1);
-  transform-origin: center center;
-  transition: transform 360ms $ease-out-expo;
-  will-change: transform;
-
-  &--mobile-compact {
-    z-index: 54;
-    transform: translate3d(var(--compact-x, 148px), var(--compact-y, -260px), 0)
-      scale(var(--compact-scale, 0.34));
-  }
 }
 
 .interaction-hint {
@@ -678,11 +599,6 @@ onUnmounted(() => {
     opacity: 0.45;
   }
 
-  &--hidden {
-    opacity: 0;
-    pointer-events: none;
-  }
-
   @include mobile-only {
     margin-top: 18px;
   }
@@ -692,6 +608,7 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   justify-content: center;
+  min-width: 0;
   padding: 12px 20px calc(28px + env(safe-area-inset-bottom, 0px));
   z-index: 10;
 
@@ -702,6 +619,7 @@ onUnmounted(() => {
 
 .footer-stack {
   width: 100%;
+  min-width: 0;
   max-width: 520px;
   display: flex;
   flex-direction: column;
@@ -819,10 +737,6 @@ onUnmounted(() => {
 @include reduced-motion {
   .header-icon-btn:active {
     transform: none;
-  }
-
-  .character-anchor {
-    transition: transform 140ms linear;
   }
 
   .error-banner-enter-active,

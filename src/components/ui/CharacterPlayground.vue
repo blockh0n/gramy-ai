@@ -1835,9 +1835,10 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .playground-root {
-  position: fixed;
+  position: absolute;
   right: 24px;
   bottom: 24px;
+  max-width: calc(100% - 48px);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -1847,6 +1848,7 @@ onUnmounted(() => {
 
   @include mobile-only {
     right: 14px;
+    max-width: calc(100% - 28px);
     bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -1891,7 +1893,7 @@ onUnmounted(() => {
 
 .playground-panel {
   pointer-events: auto;
-  width: min(332px, calc(100vw - 28px));
+  width: min(332px, 100%);
   max-height: min(640px, calc(100dvh - 140px));
   overflow-y: auto;
   padding: 16px;
