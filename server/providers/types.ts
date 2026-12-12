@@ -3,6 +3,7 @@ import type {
   BackendProviderId,
   CompanionApiNormalizedResponse,
   CompanionApiRequestPayload,
+  CompanionApiUsageDiagnostics,
 } from '../../shared/companionApi.ts';
 import type { ContractValidationStatus } from '../../shared/companionResponseContract.ts';
 
@@ -10,6 +11,7 @@ export interface ServerProviderStatus {
   id: BackendProviderId;
   mode: 'mock' | 'real';
   model: string | null;
+  thinkingLevel?: string | null;
   configured: boolean;
   configurationStatus: BackendConfigurationStatus;
   configurationNote: string;
@@ -20,6 +22,7 @@ export interface ServerProviderGenerationResult {
   response: CompanionApiNormalizedResponse;
   validationStatus?: ContractValidationStatus;
   validationNotes?: string[];
+  usage?: CompanionApiUsageDiagnostics;
 }
 
 export interface ServerAIProvider {

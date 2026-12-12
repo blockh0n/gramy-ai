@@ -10,6 +10,11 @@ import {
 } from 'vue';
 import type { CharacterMood, CharacterState } from '@/types/character';
 import type { AppSettings } from '@/types/settings';
+import type {
+  BackendProviderId,
+  CloudflareDiagnosticProbeMode,
+  CompanionRequestDiagnostics,
+} from '../../shared/companionApi';
 import type { NormalizedCompanionResponse } from '../../shared/companionResponseContract';
 import {
   CompanionAIError,
@@ -17,6 +22,7 @@ import {
   type AIProvider,
   type AIProviderMode,
   type BackendHealthSnapshot,
+  type CloudflareDiagnosticsState,
   type CompanionIntelligenceDiagnostics,
   type ContextLayerMetrics,
   type ConversationalIntentType,
@@ -24,6 +30,7 @@ import {
   type CoordinationDecision,
   type FailedConversationRequest,
   type MockFaultMode,
+  type ProviderCatalogState,
   type ResponseValidationStatus,
 } from '@/types/intelligence';
 import type { ConversationWorkspaceController } from './useConversations';
@@ -70,6 +77,11 @@ export interface CompanionIntelligenceController {
   setContextWindowSize: (size: number) => void;
   setMockFaultMode: (mode: MockFaultMode) => void;
   refreshBackendHealth: () => Promise<void>;
+  refreshProviders: () => Promise<void>;
+  selectBackendProvider: (providerId: BackendProviderId, modelId?: string) => Promise<void>;
+  selectBackendModel: (modelId: string, providerId?: BackendProviderId) => Promise<void>;
+  refreshCloudflareDiagnostics: () => Promise<void>;
+  runCloudflareDiagnosticTest: (mode: CloudflareDiagnosticProbeMode) => Promise<void>;
 }
 
 /**
@@ -105,6 +117,8 @@ export function useCompanionIntelligence(
   const lastRequestConversationId = ref<string | null>(null);
   const lastDurationMs = ref<number | null>(null);
   const lastResponseStatus = ref<number | null>(null);
+  const lastUsage = ref<CompanionIntelligenceDiagnostics['lastUsage']>(null);
+  const lastRequestDiagnostics = ref<CompanionRequestDiagnostics | null>(null);
   const lastErrorCode = ref<AIErrorCode | null>(null);
   const lastContextMessageCount = ref<number>(0);
   const lastContextMetrics = ref<ContextLayerMetrics | null>(null);
@@ -125,10 +139,36 @@ export function useCompanionIntelligence(
     activeProvider: null,
     providerMode: null,
     model: null,
+    activeModelId: null,
+    modelDisplayName: null,
+    thinkingLevel: null,
     configured: false,
     configurationStatus: 'unconfigured',
     configurationNote: 'Checking backend health…',
     checkedAt: null,
+  });
+
+  const providerCatalog = ref<ProviderCatalogState>({
+    activeProvider: null,
+    startupProvider: null,
+    activeModelId: null,
+    activeApiModelId: null,
+    activeModelDisplayName: null,
+    startupModelId: null,
+    providers: [],
+    runtimeSwitchingEnabled: false,
+    loading: false,
+    switchingTo: null,
+    switchingModelId: null,
+    statusNotice: null,
+    error: null,
+  });
+
+  const cloudflareDiagnostics = ref<CloudflareDiagnosticsState>({
+    snapshot: null,
+    loading: false,
+    runningMode: null,
+    error: null,
   });
 
   const moodBeforeResponse = ref<CharacterMood | null>(null);
@@ -150,6 +190,7 @@ export function useCompanionIntelligence(
   let latestRequestSeq = 0;
   const latestRequestSeqByConversation = new Map<string, number>();
   const activeControllers = new Map<string, AbortController>();
+  const activeRequestByConversation = new Map<string, string>();
 
   const activeProvider = computed<AIProvider>(() =>
     providerMode.value === 'real' ? realProvider : mockProvider,
@@ -243,7 +284,10 @@ export function useCompanionIntelligence(
     const originConversationId = params.conversationId;
 
     // Prevent accidental duplicate submissions within the same conversation while generating
-    if (generatingConversationId.value === originConversationId && isGenerating.value) {
+    if (
+      activeRequestByConversation.has(originConversationId) ||
+      (generatingConversationId.value === originConversationId && isGenerating.value)
+    ) {
       return;
     }
 
@@ -270,6 +314,8 @@ export function useCompanionIntelligence(
     latestRequestSeq += 1;
     const reqSeq = latestRequestSeq;
     latestRequestSeqByConversation.set(originConversationId, reqSeq);
+    const startedAtMs = Date.now();
+    const requestStartedAt = new Date(startedAtMs).toISOString();
     const startedAt = performance.now();
 
     currentRequestId.value = reqId;
@@ -279,6 +325,7 @@ export function useCompanionIntelligence(
     lastErrorText.value = null;
     lastErrorCode.value = null;
     lastResponseStatus.value = null;
+    lastUsage.value = null;
     lastValidationStatus.value = 'idle';
     lastValidationNotes.value = [];
 
@@ -309,6 +356,7 @@ export function useCompanionIntelligence(
 
     const abortController = new AbortController();
     activeControllers.set(reqId, abortController);
+    activeRequestByConversation.set(originConversationId, reqId);
     status.value = 'generating';
 
     try {
@@ -324,17 +372,33 @@ export function useCompanionIntelligence(
       }
 
       // 5. Parse and strictly validate untrusted provider output via shared contract
-      const upstreamNotes =
+      const proxyDiag =
         provider.mode === 'real' && realProvider instanceof BackendProxyAIProvider
-          ? realProvider.lastValidationNotes
-          : [];
+          ? realProvider.getRequestDiagnostics(reqId)
+          : null;
+      const upstreamNotes = proxyDiag?.validationNotes ?? [];
       const validated = parseAndValidateAIResponse(rawOutput, upstreamNotes);
       const durationMs = Math.round(performance.now() - startedAt);
       lastDurationMs.value = durationMs;
-      lastResponseStatus.value =
-        provider.mode === 'real' && realProvider instanceof BackendProxyAIProvider
-          ? (realProvider.lastHttpStatus ?? 200)
-          : 200;
+      lastResponseStatus.value = proxyDiag?.httpStatus ?? 200;
+      lastUsage.value = proxyDiag?.usage ?? null;
+      lastRequestDiagnostics.value =
+        proxyDiag?.diagnostics ?? {
+          requestId: reqId,
+          conversationId: originConversationId,
+          provider: provider.id,
+          model: provider.model,
+          requestStartedAt,
+          providerStartedAt: requestStartedAt,
+          providerCompletedAt: new Date().toISOString(),
+          backendCompletedAt: null,
+          totalDurationMs: durationMs,
+          httpStatus: 200,
+          responseContentType: null,
+          errorCode: null,
+          cancellationReason: null,
+          usage: null,
+        };
       lastValidationStatus.value = validated.validationStatus;
       lastValidationNotes.value = validated.validationNotes;
 
@@ -427,7 +491,29 @@ export function useCompanionIntelligence(
       // Mark failed or cancelled user turn so subsequent unrelated prompts stay clean
       markMessageExcluded(originConversationId, activeUserMessageId);
 
+      const proxyDiag =
+        provider.mode === 'real' && realProvider instanceof BackendProxyAIProvider
+          ? realProvider.getRequestDiagnostics(reqId)
+          : null;
+
       if (normalized.code === 'CANCELLED') {
+        lastRequestDiagnostics.value =
+          proxyDiag?.diagnostics ?? {
+            requestId: reqId,
+            conversationId: originConversationId,
+            provider: provider.id,
+            model: provider.model,
+            requestStartedAt,
+            providerStartedAt: null,
+            providerCompletedAt: null,
+            backendCompletedAt: null,
+            totalDurationMs: durationMs,
+            httpStatus: proxyDiag?.httpStatus ?? null,
+            responseContentType: proxyDiag?.responseContentType ?? null,
+            errorCode: 'CANCELLED',
+            cancellationReason: 'user-cancelled',
+            usage: null,
+          };
         if (currentRequestId.value === reqId) {
           status.value = 'cancelled';
           generatingConversationId.value = null;
@@ -444,10 +530,24 @@ export function useCompanionIntelligence(
       }
 
       lastErrorCode.value = normalized.code;
-      lastResponseStatus.value =
-        provider.mode === 'real' && realProvider instanceof BackendProxyAIProvider
-          ? realProvider.lastHttpStatus
-          : null;
+      lastResponseStatus.value = proxyDiag?.httpStatus ?? null;
+      lastRequestDiagnostics.value =
+        proxyDiag?.diagnostics ?? {
+          requestId: reqId,
+          conversationId: originConversationId,
+          provider: provider.id,
+          model: provider.model,
+          requestStartedAt,
+          providerStartedAt: null,
+          providerCompletedAt: null,
+          backendCompletedAt: null,
+          totalDurationMs: durationMs,
+          httpStatus: proxyDiag?.httpStatus ?? null,
+          responseContentType: proxyDiag?.responseContentType ?? null,
+          errorCode: normalized.code,
+          cancellationReason: normalized.code === 'TIMEOUT' ? 'frontend-timeout' : null,
+          usage: null,
+        };
       lastErrorText.value = `${normalized.code}: ${normalized.message}`;
 
       // Keep user message intact in history and expose a safe non-duplicating Retry action
@@ -470,6 +570,12 @@ export function useCompanionIntelligence(
       character.handleConversationInterrupted('error', originConversationId);
     } finally {
       activeControllers.delete(reqId);
+      if (activeRequestByConversation.get(originConversationId) === reqId) {
+        activeRequestByConversation.delete(originConversationId);
+      }
+      if (provider.mode === 'real' && backendHealth.value.activeProvider === 'cloudflare') {
+        void refreshCloudflareDiagnostics();
+      }
     }
   }
 
@@ -510,7 +616,10 @@ export function useCompanionIntelligence(
   }
 
   function cancelGeneration(): void {
-    const reqId = currentRequestId.value;
+    const activeConvId = conversations.activeConversationId.value;
+    const reqId =
+      (activeConvId ? activeRequestByConversation.get(activeConvId) : undefined) ??
+      currentRequestId.value;
     if (!reqId) {
       return;
     }
@@ -530,6 +639,104 @@ export function useCompanionIntelligence(
     }
   }
 
+  async function refreshProviders(): Promise<void> {
+    if (!(realProvider instanceof BackendProxyAIProvider)) {
+      return;
+    }
+    providerCatalog.value = {
+      ...providerCatalog.value,
+      loading: true,
+      error: null,
+    };
+    try {
+      const result = await realProvider.fetchProviders();
+      providerCatalog.value = {
+        activeProvider: result.activeProvider,
+        startupProvider: result.startupProvider,
+        activeModelId: result.activeModelId,
+        activeApiModelId: result.activeApiModelId,
+        activeModelDisplayName: result.activeModelDisplayName,
+        startupModelId: result.startupModelId,
+        providers: result.providers,
+        runtimeSwitchingEnabled: result.runtimeSwitchingEnabled,
+        loading: false,
+        switchingTo: providerCatalog.value.switchingTo,
+        switchingModelId: providerCatalog.value.switchingModelId,
+        statusNotice: providerCatalog.value.statusNotice,
+        error: null,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to load backend AI providers.';
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        loading: false,
+        error: message,
+      };
+    }
+  }
+
+  async function refreshCloudflareDiagnostics(): Promise<void> {
+    if (!(realProvider instanceof BackendProxyAIProvider)) {
+      return;
+    }
+    cloudflareDiagnostics.value = {
+      ...cloudflareDiagnostics.value,
+      loading: true,
+      error: null,
+    };
+    try {
+      const snapshot = await realProvider.fetchCloudflareDiagnostics();
+      cloudflareDiagnostics.value = {
+        ...cloudflareDiagnostics.value,
+        snapshot,
+        loading: false,
+        error: null,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to load Cloudflare diagnostics.';
+      cloudflareDiagnostics.value = {
+        ...cloudflareDiagnostics.value,
+        loading: false,
+        error: message,
+      };
+    }
+  }
+
+  async function runCloudflareDiagnosticTest(mode: CloudflareDiagnosticProbeMode): Promise<void> {
+    if (!(realProvider instanceof BackendProxyAIProvider)) {
+      return;
+    }
+    if (cloudflareDiagnostics.value.runningMode !== null) {
+      return;
+    }
+
+    cloudflareDiagnostics.value = {
+      ...cloudflareDiagnostics.value,
+      runningMode: mode,
+      error: null,
+    };
+
+    try {
+      const response = await realProvider.runCloudflareDiagnosticTest(mode);
+      cloudflareDiagnostics.value = {
+        snapshot: response.diagnostics,
+        loading: false,
+        runningMode: null,
+        error: null,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Cloudflare diagnostic test failed.';
+      cloudflareDiagnostics.value = {
+        ...cloudflareDiagnostics.value,
+        runningMode: null,
+        error: message,
+      };
+    }
+  }
+
   async function refreshBackendHealth(): Promise<void> {
     if (!(realProvider instanceof BackendProxyAIProvider)) {
       return;
@@ -540,6 +747,119 @@ export function useCompanionIntelligence(
     };
     const snapshot = await realProvider.checkHealth();
     backendHealth.value = snapshot;
+    await Promise.all([refreshProviders(), refreshCloudflareDiagnostics()]);
+  }
+
+  async function selectBackendProvider(
+    providerId: BackendProviderId,
+    modelId?: string,
+  ): Promise<void> {
+    if (!(realProvider instanceof BackendProxyAIProvider)) {
+      return;
+    }
+    if (
+      providerCatalog.value.switchingTo !== null ||
+      providerCatalog.value.switchingModelId !== null
+    ) {
+      return;
+    }
+
+    providerCatalog.value = {
+      ...providerCatalog.value,
+      switchingTo: providerId,
+      statusNotice: null,
+      error: null,
+    };
+
+    try {
+      const updated = await realProvider.setActiveProvider(providerId, { modelId });
+      // Route companion requests through the backend so the selected server provider takes effect immediately.
+      providerMode.value = 'real';
+      if (lastErrorText.value?.startsWith('INVALID_CONFIG')) {
+        lastErrorText.value = null;
+        lastErrorCode.value = null;
+      }
+      const [snapshot] = await Promise.all([
+        realProvider.checkHealth(),
+        refreshProviders(),
+        refreshCloudflareDiagnostics(),
+      ]);
+      backendHealth.value = snapshot;
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        statusNotice:
+          updated.activeProvider === 'mock'
+            ? `Active provider updated to ${updated.name}.`
+            : `Active provider updated to ${updated.name} (${updated.modelDisplayName}).`,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to switch active AI provider.';
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        statusNotice: null,
+        error: message,
+      };
+    } finally {
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        switchingTo: null,
+      };
+    }
+  }
+
+  async function selectBackendModel(
+    modelId: string,
+    providerId?: BackendProviderId,
+  ): Promise<void> {
+    if (!(realProvider instanceof BackendProxyAIProvider)) {
+      return;
+    }
+    if (
+      providerCatalog.value.switchingTo !== null ||
+      providerCatalog.value.switchingModelId !== null
+    ) {
+      return;
+    }
+
+    providerCatalog.value = {
+      ...providerCatalog.value,
+      switchingModelId: modelId,
+      statusNotice: null,
+      error: null,
+    };
+
+    try {
+      const updated = await realProvider.setActiveModel(modelId, { provider: providerId });
+      providerMode.value = 'real';
+      if (lastErrorText.value?.startsWith('INVALID_CONFIG')) {
+        lastErrorText.value = null;
+        lastErrorCode.value = null;
+      }
+      const [snapshot] = await Promise.all([
+        realProvider.checkHealth(),
+        refreshProviders(),
+        refreshCloudflareDiagnostics(),
+      ]);
+      backendHealth.value = snapshot;
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        statusNotice: `Active model updated to ${updated.modelDisplayName} (${updated.name}).`,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to switch active AI model.';
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        statusNotice: null,
+        error: message,
+      };
+    } finally {
+      providerCatalog.value = {
+        ...providerCatalog.value,
+        switchingModelId: null,
+      };
+    }
   }
 
   function setProviderMode(mode: AIProviderMode): void {
@@ -578,11 +898,14 @@ export function useCompanionIntelligence(
 
     return {
       backend: health,
+      providerCatalog: providerCatalog.value,
+      cloudflareDiagnostics: cloudflareDiagnostics.value,
       activeProvider:
         isReal && health.activeProvider
           ? `${provider.name} (${health.activeProvider})`
           : provider.name,
       activeModel: effectiveModel,
+      thinkingLevel: isReal ? (lastUsage.value?.thinkingLevel ?? health.thinkingLevel) : null,
       providerMode: provider.mode,
       connectionStatus: effectiveConnStatus,
       configurationNote: effectiveConfigNote,
@@ -601,6 +924,8 @@ export function useCompanionIntelligence(
       status: status.value,
       lastDurationMs: lastDurationMs.value,
       lastResponseStatus: lastResponseStatus.value,
+      lastUsage: lastUsage.value,
+      lastRequestDiagnostics: lastRequestDiagnostics.value,
       lastErrorCode: lastErrorCode.value,
       validationStatus: lastValidationStatus.value,
       validationNotes: lastValidationNotes.value,
@@ -625,6 +950,7 @@ export function useCompanionIntelligence(
       controller.abort();
     }
     activeControllers.clear();
+    activeRequestByConversation.clear();
   });
 
   return {
@@ -644,5 +970,10 @@ export function useCompanionIntelligence(
     setContextWindowSize,
     setMockFaultMode,
     refreshBackendHealth,
+    refreshProviders,
+    selectBackendProvider,
+    selectBackendModel,
+    refreshCloudflareDiagnostics,
+    runCloudflareDiagnosticTest,
   };
 }

@@ -9,6 +9,13 @@ import type {
 } from './companion';
 import type { ResponseLength, ResponseStyle } from './settings';
 import type {
+  BackendProviderId,
+  CloudflareDiagnosticProbeMode,
+  CloudflareDiagnosticsSnapshot,
+  CompanionRequestDiagnostics,
+  ProviderDescriptor,
+} from '../../shared/companionApi';
+import type {
   ConversationalIntentCategory,
   NormalizedCompanionResponse,
   StructuredConversationalIntent,
@@ -246,18 +253,59 @@ export interface BackendHealthSnapshot {
   activeProvider: string | null;
   providerMode: AIProviderMode | null;
   model: string | null;
+  activeModelId: string | null;
+  modelDisplayName: string | null;
+  thinkingLevel: string | null;
   configured: boolean;
   configurationStatus: AIProviderConnectionStatus;
   configurationNote: string;
   checkedAt: number | null;
 }
 
+export interface ProviderUsageDiagnostics {
+  provider: string | null;
+  model: string;
+  thinkingLevel: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thinkingTokens: number | null;
+  totalTokens: number | null;
+  durationMs: number | null;
+  providerStatus: number | null;
+}
+
+export interface ProviderCatalogState {
+  activeProvider: BackendProviderId | null;
+  startupProvider: BackendProviderId | null;
+  activeModelId: string | null;
+  activeApiModelId: string | null;
+  activeModelDisplayName: string | null;
+  startupModelId: string | null;
+  providers: ProviderDescriptor[];
+  runtimeSwitchingEnabled: boolean;
+  loading: boolean;
+  switchingTo: BackendProviderId | null;
+  switchingModelId: string | null;
+  statusNotice: string | null;
+  error: string | null;
+}
+
+export interface CloudflareDiagnosticsState {
+  snapshot: CloudflareDiagnosticsSnapshot | null;
+  loading: boolean;
+  runningMode: CloudflareDiagnosticProbeMode | null;
+  error: string | null;
+}
+
 export interface CompanionIntelligenceDiagnostics {
   // Backend Status
   backend: BackendHealthSnapshot;
+  providerCatalog: ProviderCatalogState;
+  cloudflareDiagnostics: CloudflareDiagnosticsState;
   // AI Configuration
   activeProvider: string;
   activeModel: string;
+  thinkingLevel: string | null;
   providerMode: AIProviderMode;
   connectionStatus: AIProviderConnectionStatus;
   configurationNote: string | null;
@@ -279,6 +327,8 @@ export interface CompanionIntelligenceDiagnostics {
   status: ConversationStatus;
   lastDurationMs: number | null;
   lastResponseStatus: number | null;
+  lastUsage: ProviderUsageDiagnostics | null;
+  lastRequestDiagnostics: CompanionRequestDiagnostics | null;
   lastErrorCode: AIErrorCode | null;
   validationStatus: ResponseValidationStatus;
   validationNotes: string[];

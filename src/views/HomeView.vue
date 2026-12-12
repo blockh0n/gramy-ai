@@ -452,8 +452,13 @@ onUnmounted(() => {
       :is-open="isSettingsOpen"
       :settings="settings"
       :initial-section="settingsInitialSection"
+      :provider-catalog="intelligence.diagnostics.value.providerCatalog"
+      :provider-mode="intelligence.providerMode.value"
       @close="isSettingsOpen = false"
       @select-plan="selectSubscriptionPlan"
+      @select-backend-provider="intelligence.selectBackendProvider"
+      @select-backend-model="intelligence.selectBackendModel"
+      @refresh-providers="intelligence.refreshProviders"
     />
 
     <CharacterPlayground
@@ -486,6 +491,10 @@ onUnmounted(() => {
       @reset-continuity="character.resetEmotionalContext"
       @select-personality="character.setPersonalityProfile"
       @select-provider-mode="intelligence.setProviderMode"
+      @open-ai-settings="openSettings('assistant')"
+      @refresh-providers="intelligence.refreshProviders"
+      @refresh-cloudflare-diagnostics="intelligence.refreshCloudflareDiagnostics"
+      @run-cloudflare-diagnostic-test="intelligence.runCloudflareDiagnosticTest"
       @select-context-window="intelligence.setContextWindowSize"
       @select-mock-fault="intelligence.setMockFaultMode"
       @refresh-backend-health="intelligence.refreshBackendHealth"

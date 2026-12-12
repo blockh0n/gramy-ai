@@ -2,24 +2,30 @@ import type { NextFunction, Request, Response } from 'express';
 import type {
   CompanionApiErrorCode,
   CompanionApiErrorResponse,
+  CompanionRequestDiagnostics,
 } from '../shared/companionApi.ts';
 
 export class BackendApiError extends Error {
   readonly code: CompanionApiErrorCode;
   readonly statusCode: number;
   readonly retryable: boolean;
+  readonly diagnostics?: CompanionRequestDiagnostics;
 
   constructor(
     code: CompanionApiErrorCode,
     message: string,
     statusCode: number,
     retryable: boolean,
+    diagnostics?: CompanionRequestDiagnostics,
   ) {
     super(message);
     this.name = 'BackendApiError';
     this.code = code;
     this.statusCode = statusCode;
     this.retryable = retryable;
+    if (diagnostics) {
+      this.diagnostics = diagnostics;
+    }
   }
 
   toResponseBody(): CompanionApiErrorResponse {
@@ -29,6 +35,7 @@ export class BackendApiError extends Error {
         message: this.message,
         retryable: this.retryable,
       },
+      ...(this.diagnostics ? { diagnostics: this.diagnostics } : {}),
     };
   }
 }

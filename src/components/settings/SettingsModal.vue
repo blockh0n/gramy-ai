@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import type {
+  BackendProviderId,
+  ProviderDescriptor,
+  ProviderModelDescriptor,
+} from '../../../shared/companionApi';
+import type { AIProviderMode, ProviderCatalogState } from '@/types/intelligence';
 import type {
   AppSettings,
   ResponseLength,
@@ -15,15 +21,21 @@ interface Props {
   isOpen: boolean;
   settings: AppSettings;
   initialSection?: SettingsSectionId;
+  providerCatalog?: ProviderCatalogState;
+  providerMode?: AIProviderMode;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   initialSection: 'general',
+  providerMode: 'real',
 });
 
 const emit = defineEmits<{
   (e: 'close'): void;
   (e: 'select-plan', planId: SubscriptionPlanId): void;
+  (e: 'select-backend-provider', providerId: BackendProviderId): void;
+  (e: 'select-backend-model', modelId: string, providerId?: BackendProviderId): void;
+  (e: 'refresh-providers'): void;
 }>();
 
 interface NavItem {
@@ -60,14 +72,87 @@ const LENGTH_OPTIONS: { id: ResponseLength; label: string }[] = [
 
 const activeSection = ref<SettingsSectionId>(props.initialSection);
 
+const activeProviderDescriptor = computed<ProviderDescriptor | null>(() => {
+  const catalog = props.providerCatalog;
+  if (!catalog || !catalog.activeProvider) {
+    return null;
+  }
+  return catalog.providers.find((item) => item.id === catalog.activeProvider) ?? null;
+});
+
+const availableModelsForActiveProvider = computed<ProviderModelDescriptor[]>(() => {
+  return activeProviderDescriptor.value?.models ?? [];
+});
+
+const activeModelDescriptor = computed<ProviderModelDescriptor | null>(() => {
+  const provider = activeProviderDescriptor.value;
+  if (!provider || !provider.activeModelId) {
+    return null;
+  }
+  return provider.models.find((m) => m.id === provider.activeModelId) ?? null;
+});
+
+const isAiConfigBusy = computed<boolean>(
+  () =>
+    Boolean(props.providerCatalog?.switchingTo) ||
+    Boolean(props.providerCatalog?.switchingModelId),
+);
+
+function formatReadinessLabel(status: ProviderDescriptor['configurationStatus']): string {
+  switch (status) {
+    case 'ready':
+      return 'Ready';
+    case 'unconfigured':
+      return 'Unconfigured';
+    default:
+      return 'Error';
+  }
+}
+
+function handleSelectProvider(provider: ProviderDescriptor): void {
+  const catalog = props.providerCatalog;
+  if (
+    !catalog ||
+    !provider.ready ||
+    !catalog.runtimeSwitchingEnabled ||
+    isAiConfigBusy.value ||
+    catalog.activeProvider === provider.id
+  ) {
+    return;
+  }
+  emit('select-backend-provider', provider.id);
+}
+
+function handleModelSelectChange(event: Event): void {
+  const catalog = props.providerCatalog;
+  const provider = activeProviderDescriptor.value;
+  if (!catalog || !provider || !catalog.runtimeSwitchingEnabled || isAiConfigBusy.value) {
+    return;
+  }
+  const nextModelId = (event.target as HTMLSelectElement).value;
+  if (!nextModelId || nextModelId === provider.activeModelId) {
+    return;
+  }
+  emit('select-backend-model', nextModelId, provider.id);
+}
+
 watch(
   () => props.isOpen,
   (open) => {
     if (open && props.initialSection) {
       activeSection.value = props.initialSection;
     }
+    if (open) {
+      emit('refresh-providers');
+    }
   },
 );
+
+watch(activeSection, (section) => {
+  if (props.isOpen && section === 'assistant') {
+    emit('refresh-providers');
+  }
+});
 
 function handleKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && props.isOpen) {
@@ -411,13 +496,210 @@ onUnmounted(() => {
 
               <!-- AI Assistant -->
               <div v-else-if="activeSection === 'assistant'" class="settings-section">
-                <h3 class="settings-section__heading">AI Assistant</h3>
+                <div class="settings-section__header-row">
+                  <h3 class="settings-section__heading">AI Assistant</h3>
+                  <button
+                    v-if="providerCatalog"
+                    type="button"
+                    class="settings-link-btn"
+                    :disabled="providerCatalog.loading || isAiConfigBusy"
+                    @click="emit('refresh-providers')"
+                  >
+                    {{ providerCatalog.loading ? 'Refreshing…' : 'Refresh status' }}
+                  </button>
+                </div>
+
+                <!-- AI Provider -->
+                <div v-if="providerCatalog" class="setting-row setting-row--stacked">
+                  <div class="setting-row__info">
+                    <span class="setting-row__label">AI Provider</span>
+                    <p class="setting-row__desc">
+                      Choose which server-side AI infrastructure handles companion replies.
+                    </p>
+                  </div>
+
+                  <div
+                    v-if="providerCatalog.providers.length > 0"
+                    class="provider-list"
+                    role="radiogroup"
+                    aria-label="AI Provider"
+                  >
+                    <button
+                      v-for="provider in providerCatalog.providers"
+                      :key="provider.id"
+                      type="button"
+                      role="radio"
+                      :aria-checked="providerCatalog.activeProvider === provider.id"
+                      class="provider-card"
+                      :class="{
+                        'provider-card--active': providerCatalog.activeProvider === provider.id,
+                        'provider-card--unavailable': !provider.ready,
+                        'provider-card--busy': providerCatalog.switchingTo === provider.id,
+                      }"
+                      :disabled="
+                        !provider.ready ||
+                        !providerCatalog.runtimeSwitchingEnabled ||
+                        isAiConfigBusy
+                      "
+                      :title="provider.configurationNote"
+                      @click="handleSelectProvider(provider)"
+                    >
+                      <div class="provider-card__top">
+                        <span class="provider-card__title">{{ provider.name }}</span>
+                        <span
+                          class="status-badge"
+                          :class="`status-badge--${provider.configurationStatus}`"
+                        >
+                          {{
+                            providerCatalog.switchingTo === provider.id
+                              ? 'Switching…'
+                              : providerCatalog.activeProvider === provider.id
+                                ? 'Active · Ready'
+                                : formatReadinessLabel(provider.configurationStatus)
+                          }}
+                        </span>
+                      </div>
+                      <p class="provider-card__desc">{{ provider.description }}</p>
+                      <p v-if="!provider.ready" class="provider-card__note">
+                        {{ provider.configurationNote }}
+                      </p>
+                    </button>
+                  </div>
+
+                  <p v-else class="setting-row__desc">
+                    {{
+                      providerCatalog.loading
+                        ? 'Loading server AI providers…'
+                        : 'Unable to load AI providers from the backend.'
+                    }}
+                  </p>
+                </div>
+
+                <!-- AI Model -->
+                <div
+                  v-if="providerCatalog && activeProviderDescriptor"
+                  class="setting-row setting-row--stacked"
+                >
+                  <div class="setting-row__top-line">
+                    <div class="setting-row__info">
+                      <label for="setting-ai-model" class="setting-row__label">AI Model</label>
+                      <p class="setting-row__desc">
+                        Models available for {{ activeProviderDescriptor.name }}.
+                      </p>
+                    </div>
+                    <span v-if="providerCatalog.switchingModelId" class="setting-row__value">
+                      Updating…
+                    </span>
+                  </div>
+
+                  <template v-if="availableModelsForActiveProvider.length > 0">
+                    <select
+                      id="setting-ai-model"
+                      class="setting-select setting-select--full"
+                      :value="activeProviderDescriptor.activeModelId ?? ''"
+                      :disabled="
+                        !activeProviderDescriptor.ready ||
+                        !providerCatalog.runtimeSwitchingEnabled ||
+                        isAiConfigBusy
+                      "
+                      aria-label="AI Model"
+                      @change="handleModelSelectChange"
+                    >
+                      <option
+                        v-for="model in availableModelsForActiveProvider"
+                        :key="model.id"
+                        :value="model.id"
+                        :disabled="!model.available"
+                      >
+                        {{ model.displayName }} ({{ model.apiModelId }})
+                      </option>
+                    </select>
+
+                    <div v-if="activeModelDescriptor" class="model-detail-card">
+                      <div class="model-detail-card__header">
+                        <div class="model-detail-card__title-group">
+                          <span class="model-detail-card__name">
+                            {{ activeModelDescriptor.displayName }}
+                          </span>
+                          <code class="model-detail-card__api-id">
+                            {{ activeModelDescriptor.apiModelId }}
+                          </code>
+                        </div>
+                        <span
+                          class="status-badge"
+                          :class="
+                            activeModelDescriptor.available
+                              ? 'status-badge--ready'
+                              : 'status-badge--unconfigured'
+                          "
+                        >
+                          {{ activeModelDescriptor.available ? 'Available' : 'Unavailable' }}
+                        </span>
+                      </div>
+
+                      <p class="model-detail-card__desc">
+                        {{ activeModelDescriptor.description }}
+                      </p>
+
+                      <div class="model-detail-card__meta-row">
+                        <span>Provider: {{ activeProviderDescriptor.name }}</span>
+                        <span v-if="activeProviderDescriptor.thinkingLevel">
+                          Thinking: {{ activeProviderDescriptor.thinkingLevel }}
+                        </span>
+                      </div>
+
+                      <div v-if="activeModelDescriptor.quota" class="model-detail-card__quota">
+                        <p>{{ activeModelDescriptor.quota.freeTierNote }}</p>
+                        <p v-if="activeModelDescriptor.quota.observedLimitsNote">
+                          {{ activeModelDescriptor.quota.observedLimitsNote }}
+                        </p>
+                      </div>
+                    </div>
+                  </template>
+
+                  <div v-else class="model-detail-card">
+                    <div class="model-detail-card__header">
+                      <span class="model-detail-card__name">Built-in local mock</span>
+                      <span class="status-badge status-badge--ready">Local</span>
+                    </div>
+                    <p class="model-detail-card__desc">
+                      Mock Provider generates local responses for development and does not require
+                      an external AI model.
+                    </p>
+                  </div>
+
+                  <p class="ai-settings-footnote">
+                    Selection applies immediately to new messages and resets to server startup
+                    defaults on restart.
+                    <template v-if="providerMode === 'mock'">
+                      Client mock fault mode is active; choosing a provider or model here switches
+                      to live backend routing.
+                    </template>
+                  </p>
+
+                  <div
+                    v-if="providerCatalog.statusNotice"
+                    class="ai-settings-feedback ai-settings-feedback--success"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {{ providerCatalog.statusNotice }}
+                  </div>
+
+                  <div
+                    v-if="providerCatalog.error"
+                    class="ai-settings-feedback ai-settings-feedback--error"
+                    role="alert"
+                  >
+                    {{ providerCatalog.error }}
+                  </div>
+                </div>
 
                 <div class="setting-row setting-row--stacked">
                   <div class="setting-row__info">
                     <span class="setting-row__label">Response style</span>
                     <p class="setting-row__desc">
-                      Shapes the tone of demo replies.
+                      Shapes the tone of companion replies.
                     </p>
                   </div>
                   <div class="option-grid">
@@ -662,11 +944,244 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 20px;
 
+  &__header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
   &__heading {
     font-size: $font-size-md;
     font-weight: 600;
     color: $color-text-primary;
     letter-spacing: -0.01em;
+  }
+}
+
+.settings-link-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: $font-size-xs;
+  font-weight: 500;
+  color: $color-accent-text;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+}
+
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.provider-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: $radius-sm;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color $duration-fast $ease-out-expo,
+    background-color $duration-fast $ease-out-expo,
+    opacity $duration-fast $ease-out-expo;
+
+  &:hover:not(:disabled) {
+    border-color: $color-border-hover;
+    background-color: var(--control-subtle-hover);
+  }
+
+  &:focus-visible {
+    @include focus-ring;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+
+  &--active {
+    border-color: $color-border-focus;
+    background: linear-gradient(
+      180deg,
+      rgba($color-lavender-300, 0.14) 0%,
+      var(--control-subtle-hover) 100%
+    );
+  }
+
+  &--unavailable {
+    opacity: 0.58;
+  }
+
+  &--busy {
+    opacity: 0.85;
+  }
+
+  &__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: 600;
+    color: $color-text-primary;
+  }
+
+  &__desc {
+    margin: 0;
+    font-size: $font-size-xs;
+    line-height: 1.4;
+    color: $color-text-secondary;
+  }
+
+  &__note {
+    margin: 2px 0 0;
+    font-size: 0.7rem;
+    line-height: 1.38;
+    color: $color-text-muted;
+  }
+}
+
+.status-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+
+  &--ready {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+
+  &--unconfigured {
+    background-color: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+  }
+
+  &--error {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #f87171;
+  }
+}
+
+.model-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: $radius-sm;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  &__title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  &__name {
+    font-size: $font-size-sm;
+    font-weight: 600;
+    color: $color-text-primary;
+  }
+
+  &__api-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background-color: var(--control-subtle-hover);
+    color: $color-accent-text;
+  }
+
+  &__desc {
+    margin: 0;
+    font-size: $font-size-xs;
+    line-height: 1.45;
+    color: $color-text-secondary;
+  }
+
+  &__meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 0.72rem;
+    color: $color-text-muted;
+  }
+
+  &__quota {
+    margin-top: 2px;
+    padding-top: 7px;
+    border-top: 1px dashed $color-border-subtle;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: $color-text-secondary;
+
+    p {
+      margin: 0;
+    }
+  }
+}
+
+.ai-settings-footnote {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.42;
+  color: $color-text-muted;
+}
+
+.ai-settings-feedback {
+  padding: 8px 11px;
+  border-radius: $radius-sm;
+  font-size: $font-size-xs;
+  line-height: 1.4;
+
+  &--success {
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    background-color: rgba(16, 185, 129, 0.1);
+    color: #6ee7b7;
+  }
+
+  &--error {
+    border: 1px solid rgba(239, 68, 68, 0.32);
+    background-color: rgba(239, 68, 68, 0.1);
+    color: #fca5a5;
   }
 }
 
@@ -737,7 +1252,7 @@ onUnmounted(() => {
     border-color $duration-fast $ease-out-expo,
     background-color $duration-fast $ease-out-expo;
 
-  &:hover {
+  &:hover:not(:disabled) {
     border-color: $color-border-hover;
   }
 
@@ -745,11 +1260,20 @@ onUnmounted(() => {
     border-color: $color-border-focus;
     background-color: var(--control-subtle-hover);
   }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 }
 
 .setting-select {
   min-width: 148px;
   cursor: pointer;
+
+  &--full {
+    width: 100%;
+  }
 
   option {
     background-color: $color-bg-elevated;

@@ -342,6 +342,17 @@ export function validateAndNormalizeCompanionResponse(
           };
         }
       }
+    } else if (
+      /^<!doctype\s+html\b|^<html\b/i.test(candidate) ||
+      (/<head\b[\s\S]*<\/head>/i.test(candidate) && /<body\b/i.test(candidate)) ||
+      (/<title\b[^>]*>[\s\S]*<\/title>/i.test(candidate) && /<(?:html|head|body|div|script)\b/i.test(candidate))
+    ) {
+      return {
+        ok: false,
+        errorCode: 'INVALID_RESPONSE',
+        message: 'Received an HTML document instead of a valid companion response.',
+        notes: ['Rejected HTML document payload'],
+      };
     } else {
       // Plain text fallback wrapped cleanly into contract without trusting metadata
       notes.push('Wrapped plain-text provider output into structured contract');

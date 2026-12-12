@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type {
+  CloudflareDiagnosticProbeMode,
+  CloudflareErrorCategory,
+  CloudflareParameterProbeKey,
+  ProviderDescriptor,
+} from '../../../shared/companionApi';
 import {
   ALL_CHARACTER_MOODS,
   ALL_CHARACTER_STATES,
@@ -59,6 +65,10 @@ const emit = defineEmits<{
   (e: 'reset-continuity'): void;
   (e: 'select-personality', profileId: string): void;
   (e: 'select-provider-mode', mode: AIProviderMode): void;
+  (e: 'open-ai-settings'): void;
+  (e: 'refresh-providers'): void;
+  (e: 'refresh-cloudflare-diagnostics'): void;
+  (e: 'run-cloudflare-diagnostic-test', mode: CloudflareDiagnosticProbeMode): void;
   (e: 'select-context-window', size: number): void;
   (e: 'select-mock-fault', mode: MockFaultMode): void;
   (e: 'refresh-backend-health'): void;
@@ -94,8 +104,81 @@ const customTestMessage = ref('');
 const isSimulatingHold = ref(false);
 let holdReleaseTimer: ReturnType<typeof setTimeout> | null = null;
 
+const activeProviderDescriptor = computed<ProviderDescriptor | null>(() => {
+  const catalog = props.intelligenceDiagnostics.providerCatalog;
+  if (!catalog.activeProvider) {
+    return null;
+  }
+  return catalog.providers.find((item) => item.id === catalog.activeProvider) ?? null;
+});
+
+function formatReadinessLabel(status: ProviderDescriptor['configurationStatus']): string {
+  switch (status) {
+    case 'ready':
+      return 'Ready';
+    case 'unconfigured':
+      return 'Unconfigured';
+    default:
+      return 'Error';
+  }
+}
+
+const CLOUDFLARE_PARAM_KEYS: CloudflareParameterProbeKey[] = [
+  'temperature',
+  'max_tokens',
+  'response_format',
+];
+
+const cloudflareDiagSnapshot = computed(
+  () => props.intelligenceDiagnostics.cloudflareDiagnostics.snapshot,
+);
+
+const isCloudflareBusy = computed(
+  () => props.intelligenceDiagnostics.cloudflareDiagnostics.runningMode !== null,
+);
+
+const canTestCloudflareParams = computed(
+  () =>
+    Boolean(cloudflareDiagSnapshot.value?.gatewayReadiness.configured) &&
+    cloudflareDiagSnapshot.value?.minimalProbe?.ok === true &&
+    !isCloudflareBusy.value,
+);
+
+function formatCloudflareCategory(category: CloudflareErrorCategory | null): string {
+  switch (category) {
+    case 'invalid_model':
+      return 'Invalid Model';
+    case 'unsupported_parameter':
+      return 'Unsupported Param';
+    case 'missing_provider_credentials':
+      return 'Missing Provider Key';
+    case 'insufficient_billing':
+      return 'Billing / Credits';
+    case 'invalid_api_token':
+      return 'Invalid Token / Perms';
+    case 'gateway_auth_or_config':
+      return 'Gateway Auth / Config';
+    case 'rate_limit':
+      return 'Rate Limit';
+    case 'upstream_provider_error':
+      return 'Upstream Failure';
+    case 'timeout':
+      return 'Timeout';
+    case 'network_error':
+      return 'Network Error';
+    case 'unknown_http_error':
+      return 'Unclassified HTTP Error';
+    default:
+      return '—';
+  }
+}
+
 function toggleOpen(): void {
   isOpen.value = !isOpen.value;
+  if (isOpen.value) {
+    emit('refresh-providers');
+    emit('refresh-cloudflare-diagnostics');
+  }
 }
 
 function formatBoundaryStage(stage: CharacterDiagnostics['boundaries']['stage']): string {
@@ -518,7 +601,7 @@ onUnmounted(() => {
             >
               {{ intelligenceDiagnostics.backend.activeProvider ?? '—' }}
               <span class="playground-diag-row__sub">
-                · {{ intelligenceDiagnostics.backend.configured ? 'configured' : intelligenceDiagnostics.backend.configurationStatus }}
+                · {{ intelligenceDiagnostics.backend.configurationStatus }}
               </span>
             </dd>
           </div>
@@ -538,6 +621,9 @@ onUnmounted(() => {
               :title="intelligenceDiagnostics.configurationNote ?? intelligenceDiagnostics.activeModel"
             >
               {{ intelligenceDiagnostics.activeModel }}
+              <span v-if="intelligenceDiagnostics.thinkingLevel" class="playground-diag-row__sub">
+                · {{ intelligenceDiagnostics.thinkingLevel }}
+              </span>
               <span class="playground-diag-row__sub">
                 · {{ intelligenceDiagnostics.connectionStatus }}
               </span>
@@ -586,6 +672,22 @@ onUnmounted(() => {
                 ><template v-if="intelligenceDiagnostics.lastDurationMs !== null">
                   ({{ intelligenceDiagnostics.lastDurationMs }}ms)</template
                 >
+              </span>
+            </dd>
+          </div>
+          <div v-if="intelligenceDiagnostics.lastUsage" class="playground-diag-row">
+            <dt>Usage</dt>
+            <dd
+              class="playground-diag-row__mono"
+              :title="`Provider ${intelligenceDiagnostics.lastUsage.provider ?? intelligenceDiagnostics.backend.activeProvider ?? 'unknown'} · Model ${intelligenceDiagnostics.lastUsage.model} · Thinking ${intelligenceDiagnostics.lastUsage.thinkingLevel ?? 'n/a'} · In ${intelligenceDiagnostics.lastUsage.inputTokens ?? '—'} · Out ${intelligenceDiagnostics.lastUsage.outputTokens ?? '—'} · Think ${intelligenceDiagnostics.lastUsage.thinkingTokens ?? '—'} · Total ${intelligenceDiagnostics.lastUsage.totalTokens ?? '—'} · HTTP ${intelligenceDiagnostics.lastUsage.providerStatus ?? '—'} · ${intelligenceDiagnostics.lastUsage.durationMs ?? '—'}ms`"
+            >
+              in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} · out
+              {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—'
+              }}<template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
+                · thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}</template
+              >
+              <span class="playground-diag-row__sub">
+                (tot {{ intelligenceDiagnostics.lastUsage.totalTokens ?? '—' }})
               </span>
             </dd>
           </div>
@@ -924,6 +1026,289 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- Active AI Provider & Model Diagnostics (Read-Only) -->
+        <div class="playground-section" aria-label="Active AI Provider and Model diagnostics">
+          <div class="playground-section__label">
+            <span>Active AI Provider &amp; Model</span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              :disabled="intelligenceDiagnostics.providerCatalog.loading"
+              @click="emit('refresh-providers')"
+            >
+              {{ intelligenceDiagnostics.providerCatalog.loading ? 'Refreshing…' : 'Refresh' }}
+            </button>
+          </div>
+
+          <div v-if="activeProviderDescriptor" class="playground-provider-summary">
+            <div class="playground-provider-summary__row">
+              <span>Provider</span>
+              <strong>{{ activeProviderDescriptor.name }}</strong>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Model</span>
+              <span class="playground-diag-row__mono">
+                {{ activeProviderDescriptor.modelDisplayName }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>API Model ID</span>
+              <span class="playground-diag-row__mono">
+                {{ activeProviderDescriptor.model
+                }}<template v-if="activeProviderDescriptor.thinkingLevel">
+                  · {{ activeProviderDescriptor.thinkingLevel }}</template
+                >
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Config Readiness</span>
+              <span
+                class="playground-provider-badge"
+                :class="`playground-provider-badge--${activeProviderDescriptor.configurationStatus}`"
+              >
+                {{ formatReadinessLabel(activeProviderDescriptor.configurationStatus) }} (local)
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Startup Default</span>
+              <span class="playground-diag-row__mono">
+                {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'gemini' }}
+              </span>
+            </div>
+            <p class="playground-provider-summary__hint">
+              AI provider and model selection is managed in
+              <strong>Application Settings → AI Assistant</strong>.
+            </p>
+          </div>
+
+          <p v-else class="playground-note">
+            {{
+              intelligenceDiagnostics.providerCatalog.loading
+                ? 'Loading active AI provider status…'
+                : 'Backend provider status unavailable.'
+            }}
+          </p>
+
+          <button
+            type="button"
+            class="playground-action-btn playground-action-btn--full"
+            @click="emit('open-ai-settings')"
+          >
+            Open Settings → AI Assistant
+          </button>
+        </div>
+
+        <!-- Cloudflare Diagnostics -->
+        <div class="playground-section" aria-label="Cloudflare AI Gateway diagnostics">
+          <div class="playground-section__label">
+            <span>Cloudflare Diagnostics</span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              :disabled="
+                intelligenceDiagnostics.cloudflareDiagnostics.loading || isCloudflareBusy
+              "
+              @click="emit('refresh-cloudflare-diagnostics')"
+            >
+              {{ intelligenceDiagnostics.cloudflareDiagnostics.loading ? 'Refreshing…' : 'Refresh' }}
+            </button>
+          </div>
+
+          <template v-if="cloudflareDiagSnapshot">
+            <div class="playground-provider-summary">
+              <div class="playground-provider-summary__row">
+                <span>Configured Model</span>
+                <span class="playground-diag-row__mono">
+                  {{ cloudflareDiagSnapshot.configuredModel }}
+                </span>
+              </div>
+              <div class="playground-provider-summary__row">
+                <span>Local Config</span>
+                <span
+                  class="playground-provider-badge"
+                  :class="`playground-provider-badge--${cloudflareDiagSnapshot.gatewayReadiness.status}`"
+                >
+                  {{ formatReadinessLabel(cloudflareDiagSnapshot.gatewayReadiness.status) }}
+                  (local)
+                </span>
+              </div>
+              <div class="playground-provider-summary__row">
+                <span>Upstream Inference</span>
+                <span
+                  class="playground-provider-badge"
+                  :class="
+                    cloudflareDiagSnapshot.minimalProbe
+                      ? cloudflareDiagSnapshot.minimalProbe.ok
+                        ? 'playground-provider-badge--ready'
+                        : 'playground-provider-badge--error'
+                      : 'playground-provider-badge--unconfigured'
+                  "
+                >
+                  {{
+                    cloudflareDiagSnapshot.minimalProbe
+                      ? cloudflareDiagSnapshot.minimalProbe.ok
+                        ? `Verified (${cloudflareDiagSnapshot.minimalProbe.durationMs}ms)`
+                        : `Failed (${cloudflareDiagSnapshot.minimalProbe.httpStatus ?? 'net'})`
+                      : 'Not tested'
+                  }}
+                </span>
+              </div>
+
+              <template v-if="cloudflareDiagSnapshot.lastRequest">
+                <div class="playground-diag-divider" aria-hidden="true" />
+                <div class="playground-provider-summary__row">
+                  <span>Last HTTP / Code</span>
+                  <span class="playground-diag-row__mono">
+                    {{ cloudflareDiagSnapshot.lastRequest.httpStatus ?? '—'
+                    }}<template v-if="cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode">
+                      · {{ cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode }}</template
+                    >
+                    ({{ cloudflareDiagSnapshot.lastRequest.durationMs }}ms)
+                  </span>
+                </div>
+                <div
+                  v-if="cloudflareDiagSnapshot.lastRequest.category"
+                  class="playground-provider-summary__row"
+                >
+                  <span>Classification</span>
+                  <strong>
+                    {{ formatCloudflareCategory(cloudflareDiagSnapshot.lastRequest.category) }}
+                  </strong>
+                </div>
+                <div
+                  v-if="cloudflareDiagSnapshot.lastRequest.responseContentType"
+                  class="playground-provider-summary__row"
+                >
+                  <span>Content-Type</span>
+                  <span class="playground-diag-row__mono">
+                    {{ cloudflareDiagSnapshot.lastRequest.responseContentType.split(';')[0] }}
+                  </span>
+                </div>
+                <p
+                  class="playground-cf-detail"
+                  :class="{
+                    'playground-cf-detail--error': !cloudflareDiagSnapshot.lastRequest.ok,
+                  }"
+                >
+                  {{ cloudflareDiagSnapshot.lastRequest.sanitizedMessage }}
+                </p>
+              </template>
+            </div>
+
+            <div class="playground-grid">
+              <button
+                type="button"
+                class="playground-action-btn"
+                :disabled="!cloudflareDiagSnapshot.gatewayReadiness.configured || isCloudflareBusy"
+                @click="emit('run-cloudflare-diagnostic-test', 'minimal')"
+              >
+                {{
+                  intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'minimal'
+                    ? 'Testing…'
+                    : 'Run Minimal Test'
+                }}
+              </button>
+              <button
+                type="button"
+                class="playground-action-btn"
+                :disabled="!canTestCloudflareParams"
+                title="Tests temperature, max_tokens, and response_format independently after minimal test succeeds"
+                @click="emit('run-cloudflare-diagnostic-test', 'parameters')"
+              >
+                {{
+                  intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'parameters'
+                    ? 'Testing…'
+                    : 'Test All Params'
+                }}
+              </button>
+            </div>
+
+            <div class="playground-cf-params">
+              <div
+                v-for="paramKey in CLOUDFLARE_PARAM_KEYS"
+                :key="paramKey"
+                class="playground-cf-param-row"
+              >
+                <div class="playground-cf-param-row__head">
+                  <code class="playground-cf-param-row__key">{{ paramKey }}</code>
+                  <div class="playground-cf-param-row__actions">
+                    <span
+                      class="playground-provider-badge"
+                      :class="
+                        !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
+                          ? 'playground-provider-badge--unconfigured'
+                          : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
+                            ? 'playground-provider-badge--ready'
+                            : 'playground-provider-badge--error'
+                      "
+                    >
+                      {{
+                        intelligenceDiagnostics.cloudflareDiagnostics.runningMode === paramKey
+                          ? 'Testing…'
+                          : !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
+                            ? 'Untested'
+                            : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
+                              ? `OK (${cloudflareDiagSnapshot.parameterCompatibility[paramKey].httpStatus ?? 200})`
+                              : `Rejected (${cloudflareDiagSnapshot.parameterCompatibility[paramKey].httpStatus ?? 'err'})`
+                      }}
+                    </span>
+                    <button
+                      type="button"
+                      class="playground-section__reset"
+                      :disabled="!canTestCloudflareParams"
+                      @click="emit('run-cloudflare-diagnostic-test', paramKey)"
+                    >
+                      Test
+                    </button>
+                  </div>
+                </div>
+                <p
+                  v-if="
+                    cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested &&
+                    !cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported &&
+                    cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage
+                  "
+                  class="playground-cf-param-row__msg"
+                >
+                  <template
+                    v-if="cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode"
+                  >
+                    [{{
+                      cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode
+                    }}]
+                  </template>
+                  {{ cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage }}
+                </p>
+              </div>
+            </div>
+
+            <p
+              v-if="!cloudflareDiagSnapshot.minimalProbe?.ok"
+              class="playground-provider-summary__hint"
+            >
+              Run Minimal Test first (model + 1 user message, no optional params) to verify
+              upstream inference before isolating parameter compatibility. Does not modify chats or
+              character state.
+            </p>
+          </template>
+
+          <p v-else class="playground-note">
+            {{
+              intelligenceDiagnostics.cloudflareDiagnostics.loading
+                ? 'Loading Cloudflare diagnostics…'
+                : 'Cloudflare diagnostics unavailable.'
+            }}
+          </p>
+
+          <div
+            v-if="intelligenceDiagnostics.cloudflareDiagnostics.error"
+            class="playground-provider-error"
+            role="alert"
+          >
+            {{ intelligenceDiagnostics.cloudflareDiagnostics.error }}
+          </div>
+        </div>
+
         <!-- Companion Intelligence Controls -->
         <div class="playground-section">
           <div class="playground-section__label">
@@ -966,7 +1351,11 @@ onUnmounted(() => {
               }"
               @click="emit('select-provider-mode', 'real')"
             >
-              Real Backend
+              Real Backend{{
+                intelligenceDiagnostics.backend.activeProvider
+                  ? ` (${intelligenceDiagnostics.backend.activeProvider})`
+                  : ''
+              }}
             </button>
           </div>
 
@@ -1647,6 +2036,133 @@ onUnmounted(() => {
     border-color: $color-border-focus;
     color: $color-accent-text;
     background-color: var(--control-subtle-hover);
+  }
+}
+
+.playground-provider-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.63rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+
+  &--ready {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+
+  &--unconfigured {
+    background-color: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+  }
+
+  &--error {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #f87171;
+  }
+}
+
+.playground-provider-error {
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  background-color: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+  font-size: 0.69rem;
+  line-height: 1.4;
+}
+
+.playground-provider-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+  font-size: 0.68rem;
+
+  &__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    color: $color-text-secondary;
+
+    strong {
+      font-weight: 600;
+      color: $color-text-primary;
+    }
+  }
+
+  &__hint {
+    margin: 4px 0 0;
+    padding-top: 5px;
+    border-top: 1px dashed $color-border-subtle;
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: $color-text-muted;
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: $color-accent-text;
+    }
+  }
+}
+
+.playground-cf-detail {
+  margin: 3px 0 0;
+  font-size: 0.66rem;
+  line-height: 1.4;
+  color: $color-text-secondary;
+  word-break: break-word;
+
+  &--error {
+    color: #fca5a5;
+  }
+}
+
+.playground-cf-params {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.playground-cf-param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__key {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.67rem;
+    color: $color-text-primary;
+  }
+
+  &__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__msg {
+    margin: 0;
+    font-size: 0.64rem;
+    line-height: 1.35;
+    color: #fca5a5;
+    word-break: break-word;
   }
 }
 

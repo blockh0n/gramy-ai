@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { REQUEST_LIMITS } from './shared/companionApi.ts';
+import { DEV_CONTROLS_HEADER, REQUEST_LIMITS } from './shared/companionApi.ts';
 import { CompanionAIService } from './server/aiService.ts';
 import { loadServerConfig } from './server/config.ts';
 import { apiErrorMiddleware, BackendApiError } from './server/errors.ts';
@@ -51,7 +51,7 @@ function createCorsMiddleware(allowedOrigins: Set<string>) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', `Content-Type, ${DEV_CONTROLS_HEADER}`);
       } else if (req.method === 'OPTIONS') {
         res.status(403).end();
         return;
@@ -79,7 +79,12 @@ async function startServer(): Promise<void> {
   const allowedOrigins = buildAllowedOrigins(config.appUrl, config.port);
   app.use('/api', createCorsMiddleware(allowedOrigins));
   app.use('/api', express.json({ limit: REQUEST_LIMITS.maxBodyBytes, strict: true }));
-  app.use('/api', createCompanionRouter(aiService));
+  app.use(
+    '/api',
+    createCompanionRouter(aiService, {
+      allowRuntimeProviderSwitch: config.allowRuntimeProviderSwitch,
+    }),
+  );
 
   // Explicit normalized 404 for unknown API routes
   app.use('/api', (_req: Request, _res: Response, next: NextFunction) => {
@@ -114,10 +119,19 @@ async function startServer(): Promise<void> {
   app.listen(config.port, '0.0.0.0', () => {
     const status = registry.getActiveProviderStatus();
     console.log(
-      `[Gramy Server] Listening on http://0.0.0.0:${config.port} (provider=${status.id}, status=${status.configurationStatus})`,
+      `[Gramy Server] Listening on http://0.0.0.0:${config.port} (provider=${status.id}, model=${status.model ?? 'none'}, thinking=${status.thinkingLevel ?? 'n/a'}, status=${status.configurationStatus})`,
     );
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+  console.error('[Gramy Server] Unhandled promise rejection:', message);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Gramy Server] Uncaught exception:', `${err.name}: ${err.message}`);
+});
 
 startServer().catch((err) => {
   console.error('[Gramy Server] Failed to start server:', err instanceof Error ? err.message : err);

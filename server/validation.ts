@@ -1,5 +1,9 @@
 import {
+  CLOUDFLARE_DIAGNOSTIC_PROBE_MODES,
   REQUEST_LIMITS,
+  SUPPORTED_BACKEND_PROVIDERS,
+  type BackendProviderId,
+  type CloudflareDiagnosticProbeMode,
   type CompanionApiCharacterContext,
   type CompanionApiGenerationOptions,
   type CompanionApiMessage,
@@ -222,4 +226,119 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
     characterContext,
     ...(options ? { options } : {}),
   };
+}
+
+/**
+ * Validates POST /api/providers/active payloads.
+ * Strictly allows { provider: 'gemini' | 'cloudflare' | 'mock', modelId?: string } with no extra fields.
+ */
+export function validateSetActiveProviderRequest(body: unknown): {
+  provider: BackendProviderId;
+  modelId?: string;
+} {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object with a "provider" field.');
+  }
+
+  const keys = Object.keys(body);
+  const allowedKeys = new Set(['provider', 'modelId']);
+  if (!keys.includes('provider') || keys.some((k) => !allowedKeys.has(k))) {
+    reject('Request body must contain only "provider" (and optional "modelId").');
+  }
+
+  if (typeof body.provider !== 'string') {
+    reject('"provider" must be a non-empty string.');
+  }
+
+  const normalized = body.provider.trim().toLowerCase();
+  if (!(SUPPORTED_BACKEND_PROVIDERS as readonly string[]).includes(normalized)) {
+    reject(
+      `Unsupported AI provider "${body.provider}". Supported providers: ${SUPPORTED_BACKEND_PROVIDERS.join(', ')}.`,
+    );
+  }
+
+  let modelId: string | undefined;
+  if (body.modelId !== undefined) {
+    if (typeof body.modelId !== 'string' || !body.modelId.trim() || body.modelId.trim().length > 160) {
+      reject('"modelId" must be a valid non-empty string when provided.');
+    }
+    modelId = body.modelId.trim();
+  }
+
+  return {
+    provider: normalized as BackendProviderId,
+    ...(modelId ? { modelId } : {}),
+  };
+}
+
+/**
+ * Validates POST /api/providers/model payloads.
+ * Strictly allows { modelId: string, provider?: BackendProviderId } with no extra fields.
+ */
+export function validateSetActiveModelRequest(body: unknown): {
+  provider?: BackendProviderId;
+  modelId: string;
+} {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object with a "modelId" field.');
+  }
+
+  const keys = Object.keys(body);
+  const allowedKeys = new Set(['provider', 'modelId']);
+  if (!keys.includes('modelId') || keys.some((k) => !allowedKeys.has(k))) {
+    reject('Request body must contain only "modelId" (and optional "provider").');
+  }
+
+  if (typeof body.modelId !== 'string' || !body.modelId.trim() || body.modelId.trim().length > 160) {
+    reject('"modelId" must be a non-empty string.');
+  }
+
+  let provider: BackendProviderId | undefined;
+  if (body.provider !== undefined) {
+    if (typeof body.provider !== 'string') {
+      reject('"provider" must be a valid provider string when provided.');
+    }
+    const normalizedProvider = body.provider.trim().toLowerCase();
+    if (!(SUPPORTED_BACKEND_PROVIDERS as readonly string[]).includes(normalizedProvider)) {
+      reject(
+        `Unsupported AI provider "${body.provider}". Supported providers: ${SUPPORTED_BACKEND_PROVIDERS.join(', ')}.`,
+      );
+    }
+    provider = normalizedProvider as BackendProviderId;
+  }
+
+  return {
+    ...(provider ? { provider } : {}),
+    modelId: body.modelId.trim(),
+  };
+}
+
+/**
+ * Validates POST /api/providers/cloudflare/diagnostics/test payloads.
+ * Strictly allows only { mode: 'minimal' | 'temperature' | 'max_tokens' | 'response_format' | 'parameters' }.
+ */
+export function validateCloudflareDiagnosticTestRequest(
+  body: unknown,
+): CloudflareDiagnosticProbeMode {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object with a "mode" field.');
+  }
+
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'mode') {
+    reject('Request body must contain only the "mode" field.');
+  }
+
+  if (typeof body.mode !== 'string') {
+    reject('"mode" must be a non-empty string.');
+  }
+
+  const normalized = body.mode.trim().toLowerCase();
+  if (!(CLOUDFLARE_DIAGNOSTIC_PROBE_MODES as readonly string[]).includes(normalized)) {
+    reject(
+      `Unsupported diagnostic mode "${body.mode}". Supported modes: ${CLOUDFLARE_DIAGNOSTIC_PROBE_MODES.join(', ')}.`,
+    );
+  }
+
+  return normalized as CloudflareDiagnosticProbeMode;
 }

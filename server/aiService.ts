@@ -1,11 +1,67 @@
+import { findCatalogModelByApiId } from '../shared/aiModelCatalog.ts';
 import {
   COMPANION_API_VERSION,
+  type BackendProviderId,
+  type CloudflareDiagnosticProbeMode,
+  type CloudflareDiagnosticsSnapshot,
+  type CloudflareDiagnosticTestResponse,
   type CompanionApiRequestPayload,
   type CompanionApiSuccessResponse,
   type CompanionHealthResponse,
+  type CompanionRequestDiagnostics,
+  type ProvidersListResponse,
+  type RequestCancellationReason,
+  type SetActiveModelResponse,
+  type SetActiveProviderResponse,
 } from '../shared/companionApi.ts';
-import { BackendApiError, isAbortError } from './errors.ts';
+import { BackendApiError, isAbortError, normalizeToBackendApiError } from './errors.ts';
 import type { ProviderRegistry } from './providers/providerRegistry.ts';
+
+export interface CompanionRespondOptions {
+  externalAbortReason?: () => RequestCancellationReason | null;
+  logDiagnostics?: boolean;
+}
+
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+
+function logSanitizedRequestDiagnostics(diagnostics: CompanionRequestDiagnostics): void {
+  if (process.env.NODE_ENV === 'test') {
+    return;
+  }
+  // Strictly sanitized metadata only: never log API keys, auth headers, or conversation text.
+  // Omit null failure keys on 200 OK responses so preview log monitors do not flag healthy turns.
+  const record: Record<string, unknown> = {
+    requestId: diagnostics.requestId,
+    conversationId: diagnostics.conversationId,
+    provider: diagnostics.provider,
+    model: diagnostics.model,
+    outcome: diagnostics.errorCode
+      ? diagnostics.cancellationReason
+        ? 'cancelled'
+        : 'failed'
+      : 'ok',
+    requestStartedAt: diagnostics.requestStartedAt,
+    providerStartedAt: diagnostics.providerStartedAt,
+    providerCompletedAt: diagnostics.providerCompletedAt,
+    backendCompletedAt: diagnostics.backendCompletedAt,
+    totalDurationMs: diagnostics.totalDurationMs,
+    httpStatus: diagnostics.httpStatus,
+    responseContentType: diagnostics.responseContentType,
+    ...(diagnostics.errorCode ? { code: diagnostics.errorCode } : {}),
+    ...(diagnostics.cancellationReason ? { cancellationReason: diagnostics.cancellationReason } : {}),
+    usage: diagnostics.usage
+      ? {
+          inputTokens: diagnostics.usage.inputTokens ?? null,
+          outputTokens: diagnostics.usage.outputTokens ?? null,
+          thinkingTokens: diagnostics.usage.thinkingTokens ?? null,
+          totalTokens: diagnostics.usage.totalTokens ?? null,
+          durationMs: diagnostics.usage.durationMs ?? null,
+          providerStatus: diagnostics.usage.providerStatus ?? null,
+        }
+      : null,
+  };
+  console.log(`[Gramy Companion Request] ${JSON.stringify(record)}`);
+}
 
 export class CompanionAIService {
   private readonly registry: ProviderRegistry;
@@ -18,12 +74,31 @@ export class CompanionAIService {
 
   getHealth(): CompanionHealthResponse {
     const providerStatus = this.registry.getActiveProviderStatus();
+    const descriptor =
+      typeof this.registry.getActiveProviderDescriptor === 'function'
+        ? this.registry.getActiveProviderDescriptor()
+        : null;
+    const fallbackCatalog =
+      !descriptor && providerStatus.model
+        ? findCatalogModelByApiId(providerStatus.id, providerStatus.model)
+        : null;
+    const activeModelId = descriptor?.activeModelId ?? fallbackCatalog?.id ?? null;
+    const modelDisplayName =
+      descriptor?.modelDisplayName ??
+      fallbackCatalog?.displayName ??
+      (providerStatus.id === 'mock' ? 'Built-in local mock' : providerStatus.model);
+
     return {
       status: providerStatus.configurationStatus === 'error' ? 'degraded' : 'ok',
       apiVersion: COMPANION_API_VERSION,
       activeProvider: providerStatus.id,
       providerMode: providerStatus.mode,
       model: providerStatus.model,
+      activeModelId,
+      modelDisplayName,
+      ...(providerStatus.thinkingLevel !== undefined
+        ? { thinkingLevel: providerStatus.thinkingLevel }
+        : {}),
       configured: providerStatus.configured,
       configurationStatus: providerStatus.configurationStatus,
       configurationNote: providerStatus.configurationNote,
@@ -31,15 +106,47 @@ export class CompanionAIService {
     };
   }
 
-  async respond(
-    payload: CompanionApiRequestPayload,
+  listProviders(runtimeSwitchingEnabled = true): ProvidersListResponse {
+    const activeDescriptor = this.registry.getActiveProviderDescriptor();
+    return {
+      activeProvider: this.registry.getActiveProviderId(),
+      startupProvider: this.registry.getStartupProviderId(),
+      activeModelId: activeDescriptor.activeModelId,
+      activeApiModelId: activeDescriptor.model,
+      activeModelDisplayName: activeDescriptor.modelDisplayName,
+      startupModelId: this.registry.getStartupModelId(),
+      providers: this.registry.listProviders(),
+      runtimeSwitchingEnabled,
+    };
+  }
+
+  setActiveProvider(
+    providerId: BackendProviderId,
+    modelId?: string,
+  ): SetActiveProviderResponse {
+    return this.registry.setActiveProvider(providerId, modelId);
+  }
+
+  setActiveModel(
+    modelId: string,
+    providerId?: BackendProviderId,
+  ): SetActiveModelResponse {
+    return this.registry.setActiveModel(modelId, providerId);
+  }
+
+  getCloudflareDiagnostics(): CloudflareDiagnosticsSnapshot {
+    return this.registry.getCloudflareProvider().getDiagnostics();
+  }
+
+  async runCloudflareDiagnosticTest(
+    mode: CloudflareDiagnosticProbeMode,
     externalSignal?: AbortSignal,
-  ): Promise<CompanionApiSuccessResponse> {
+  ): Promise<CloudflareDiagnosticTestResponse> {
     if (externalSignal?.aborted) {
-      throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
+      throw new BackendApiError('CANCELLED', 'Diagnostic test was cancelled.', 499, false);
     }
 
-    const provider = this.registry.getActiveProvider();
+    const provider = this.registry.getCloudflareProvider();
     const controller = new AbortController();
     let timedOut = false;
 
@@ -54,12 +161,124 @@ export class CompanionAIService {
     }, this.requestTimeoutMs);
 
     try {
-      const { model, response, validationStatus, validationNotes } =
+      return await provider.runDiagnosticTest(mode, controller.signal);
+    } catch (err) {
+      if (timedOut) {
+        throw new BackendApiError(
+          'TIMEOUT',
+          'Cloudflare diagnostic request timed out.',
+          504,
+          true,
+        );
+      }
+      if (externalSignal?.aborted || isAbortError(err)) {
+        throw new BackendApiError('CANCELLED', 'Diagnostic test was cancelled.', 499, false);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  async respond(
+    payload: CompanionApiRequestPayload,
+    externalSignal?: AbortSignal,
+    options: CompanionRespondOptions = {},
+  ): Promise<CompanionApiSuccessResponse> {
+    const requestStartedMs = Date.now();
+    const requestStartedAt = new Date(requestStartedMs).toISOString();
+
+    // Capture provider & model snapshot once per request so runtime switching never affects in-flight calls.
+    const provider = this.registry.getActiveProvider();
+    const initialModel = provider.getStatus().model ?? null;
+    let providerStartedAt: string | null = null;
+    let providerCompletedAt: string | null = null;
+
+    const finalizeDiagnostics = (fields: {
+      model?: string | null;
+      httpStatus: number;
+      errorCode: string | null;
+      cancellationReason: RequestCancellationReason | null;
+      usage?: CompanionApiSuccessResponse['usage'] | null;
+    }): CompanionRequestDiagnostics => {
+      const completedMs = Date.now();
+      const diagnostics: CompanionRequestDiagnostics = {
+        requestId: payload.requestId,
+        conversationId: payload.conversationId,
+        provider: provider.id,
+        model: fields.model ?? initialModel,
+        requestStartedAt,
+        providerStartedAt,
+        providerCompletedAt,
+        backendCompletedAt: new Date(completedMs).toISOString(),
+        totalDurationMs: Math.max(0, completedMs - requestStartedMs),
+        httpStatus: fields.httpStatus,
+        responseContentType: JSON_CONTENT_TYPE,
+        errorCode: fields.errorCode,
+        cancellationReason: fields.cancellationReason,
+        usage: fields.usage ?? null,
+      };
+      if (options.logDiagnostics !== false) {
+        logSanitizedRequestDiagnostics(diagnostics);
+      }
+      return diagnostics;
+    };
+
+    if (externalSignal?.aborted) {
+      const reason = options.externalAbortReason?.() ?? 'aborted';
+      const diagnostics = finalizeDiagnostics({
+        httpStatus: 499,
+        errorCode: 'CANCELLED',
+        cancellationReason: reason,
+      });
+      throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false, diagnostics);
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onExternalAbort = (): void => {
+      controller.abort();
+    };
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.requestTimeoutMs);
+
+    try {
+      providerStartedAt = new Date().toISOString();
+      const { model, response, validationStatus, validationNotes, usage } =
         await provider.generateResponse(payload, controller.signal);
+      providerCompletedAt = new Date().toISOString();
 
       if (externalSignal?.aborted) {
-        throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
+        const reason = options.externalAbortReason?.() ?? 'aborted';
+        const diagnostics = finalizeDiagnostics({
+          model,
+          httpStatus: 499,
+          errorCode: 'CANCELLED',
+          cancellationReason: reason,
+          usage: usage ?? null,
+        });
+        throw new BackendApiError(
+          'CANCELLED',
+          'Generation was cancelled.',
+          499,
+          false,
+          diagnostics,
+        );
       }
+
+      const diagnostics = finalizeDiagnostics({
+        model,
+        httpStatus: 200,
+        errorCode: null,
+        cancellationReason: null,
+        usage: usage ?? null,
+      });
 
       return {
         requestId: payload.requestId,
@@ -69,20 +288,62 @@ export class CompanionAIService {
         response,
         ...(validationStatus ? { validationStatus } : {}),
         ...(validationNotes && validationNotes.length > 0 ? { validationNotes } : {}),
+        ...(usage ? { usage } : {}),
+        diagnostics,
       };
     } catch (err) {
+      if (!providerCompletedAt && providerStartedAt) {
+        providerCompletedAt = new Date().toISOString();
+      }
+
+      if (err instanceof BackendApiError && err.diagnostics) {
+        throw err;
+      }
+
       if (timedOut) {
+        const diagnostics = finalizeDiagnostics({
+          httpStatus: 504,
+          errorCode: 'TIMEOUT',
+          cancellationReason: 'backend-timeout',
+        });
         throw new BackendApiError(
           'TIMEOUT',
           'AI provider took too long to respond. Please retry.',
           504,
           true,
+          diagnostics,
         );
       }
+
       if (externalSignal?.aborted || isAbortError(err)) {
-        throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
+        const reason = options.externalAbortReason?.() ?? 'aborted';
+        const diagnostics = finalizeDiagnostics({
+          httpStatus: 499,
+          errorCode: 'CANCELLED',
+          cancellationReason: reason,
+        });
+        throw new BackendApiError(
+          'CANCELLED',
+          'Generation was cancelled.',
+          499,
+          false,
+          diagnostics,
+        );
       }
-      throw err;
+
+      const normalized = normalizeToBackendApiError(err);
+      const diagnostics = finalizeDiagnostics({
+        httpStatus: normalized.statusCode,
+        errorCode: normalized.code,
+        cancellationReason: null,
+      });
+      throw new BackendApiError(
+        normalized.code,
+        normalized.message,
+        normalized.statusCode,
+        normalized.retryable,
+        diagnostics,
+      );
     } finally {
       clearTimeout(timeoutId);
       externalSignal?.removeEventListener('abort', onExternalAbort);

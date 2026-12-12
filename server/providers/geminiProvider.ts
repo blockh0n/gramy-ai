@@ -1,11 +1,20 @@
 import { GoogleGenAI, ThinkingLevel, Type, type Content } from '@google/genai';
-import type { CompanionApiRequestPayload } from '../../shared/companionApi.ts';
+import { findCatalogModelByApiId } from '../../shared/aiModelCatalog.ts';
+import type {
+  CompanionApiRequestPayload,
+  CompanionApiUsageDiagnostics,
+} from '../../shared/companionApi.ts';
 import {
   CONVERSATIONAL_INTENT_CATEGORIES,
   SUPPORTED_COMPANION_EMOTIONS,
   validateAndNormalizeCompanionResponse,
 } from '../../shared/companionResponseContract.ts';
-import type { AllowedGeminiModel, ServerConfig } from '../config.ts';
+import {
+  DEFAULT_GEMINI_THINKING_LEVEL,
+  type AllowedGeminiModel,
+  type GeminiThinkingLevel,
+  type ServerConfig,
+} from '../config.ts';
 import { BackendApiError, isAbortError } from '../errors.ts';
 import type {
   ServerAIProvider,
@@ -13,12 +22,15 @@ import type {
   ServerProviderStatus,
 } from './types.ts';
 
-const GEMINI_4_MODELS = new Set<string>([
-  'gemini-4-hydrogen',
-  'gemini-4-neon',
-  'gemini-4-carbon',
-  'gemini-4-argon',
-]);
+const GEMMA_JSON_SYSTEM_REMINDER =
+  'Output format requirement: Respond with ONLY a single valid JSON object matching the required contract ("message" string, optional "emotionalIntent", optional "conversationalIntent"). Do not wrap the JSON in markdown code fences or include any text outside the JSON object.';
+
+export interface GeminiUsageMetadata {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  totalTokenCount?: number;
+}
 
 /**
  * Minimal structural interface for the @google/genai client so unit tests can inject
@@ -30,7 +42,7 @@ export interface GeminiModelsClient {
       model: string;
       contents: Content[];
       config?: Record<string, unknown>;
-    }): Promise<{ text?: string }>;
+    }): Promise<{ text?: string; usageMetadata?: GeminiUsageMetadata }>;
   };
 }
 
@@ -84,6 +96,101 @@ export const COMPANION_RESPONSE_SCHEMA = {
   required: ['message'],
 };
 
+function toSdkThinkingLevel(level: GeminiThinkingLevel): ThinkingLevel {
+  switch (level) {
+    case 'MINIMAL':
+      return ThinkingLevel.MINIMAL;
+    case 'MEDIUM':
+      return ThinkingLevel.MEDIUM;
+    case 'HIGH':
+      return ThinkingLevel.HIGH;
+    case 'LOW':
+    default:
+      return ThinkingLevel.LOW;
+  }
+}
+
+/**
+ * Resolves the effective thinking level for a given Google AI Studio model.
+ * Isolated here so Gemma 4 uses empirically verified `MINIMAL` thinking (since Gemma 4
+ * rejects `LOW` and `thinkingBudget: 0`, and defaults to heavy thinking when omitted)
+ * while Gemini 3.8 Flash preserves its configured `LOW` thinking level.
+ */
+export function resolveEffectiveGoogleModelThinkingLevel(
+  model: AllowedGeminiModel,
+  configuredThinkingLevel: GeminiThinkingLevel,
+): GeminiThinkingLevel {
+  const catalogEntry = findCatalogModelByApiId('gemini', model);
+  if (catalogEntry?.capabilities.thinkingStrategy === 'gemma-minimal') {
+    return 'MINIMAL';
+  }
+  return configuredThinkingLevel;
+}
+
+/**
+ * Builds model-specific generation config for Google AI Studio models.
+ * Keeps Gemma 4 compatibility adjustments isolated inside the provider layer without
+ * weakening the shared Companion Response Contract or touching Gemini 3.8 Flash behavior.
+ */
+export function buildGoogleModelRequestConfig(params: {
+  model: AllowedGeminiModel;
+  systemPrompt: string;
+  thinkingLevel: GeminiThinkingLevel;
+  signal?: AbortSignal;
+}): Record<string, unknown> {
+  const { model, systemPrompt, thinkingLevel, signal } = params;
+  const catalogEntry = findCatalogModelByApiId('gemini', model);
+  const isGemmaModel = catalogEntry?.capabilities.thinkingStrategy === 'gemma-minimal';
+
+  const trimmedSystem = systemPrompt.trim();
+  const effectiveSystemInstruction = isGemmaModel
+    ? trimmedSystem
+      ? `${trimmedSystem}\n\n${GEMMA_JSON_SYSTEM_REMINDER}`
+      : GEMMA_JSON_SYSTEM_REMINDER
+    : systemPrompt;
+
+  return {
+    systemInstruction: effectiveSystemInstruction,
+    responseMimeType: 'application/json',
+    responseSchema: COMPANION_RESPONSE_SCHEMA,
+    thinkingConfig: {
+      thinkingLevel: toSdkThinkingLevel(thinkingLevel),
+    },
+    ...(signal ? { abortSignal: signal } : {}),
+  };
+}
+
+function toSafeTokenCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;
+}
+
+function buildUsageDiagnostics(
+  model: AllowedGeminiModel,
+  thinkingLevel: GeminiThinkingLevel,
+  usageMetadata: GeminiUsageMetadata | undefined,
+  durationMs: number,
+  providerStatus: number,
+): CompanionApiUsageDiagnostics {
+  const inputTokens = toSafeTokenCount(usageMetadata?.promptTokenCount);
+  const outputTokens = toSafeTokenCount(usageMetadata?.candidatesTokenCount);
+  const thinkingTokens = toSafeTokenCount(usageMetadata?.thoughtsTokenCount);
+  const totalTokens = toSafeTokenCount(usageMetadata?.totalTokenCount);
+
+  return {
+    provider: 'gemini',
+    model,
+    thinkingLevel,
+    inputTokens,
+    outputTokens,
+    thinkingTokens,
+    totalTokens,
+    durationMs: Math.max(0, Math.round(durationMs)),
+    providerStatus,
+  };
+}
+
 function buildContents(request: CompanionApiRequestPayload): Content[] {
   const contents: Content[] = request.messages.map((msg) => ({
     role: msg.role === 'assistant' ? 'model' : 'user',
@@ -103,7 +210,11 @@ function buildContents(request: CompanionApiRequestPayload): Content[] {
   return contents;
 }
 
-function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
+function mapGeminiError(
+  err: unknown,
+  signal?: AbortSignal,
+  activeModel?: string,
+): BackendApiError {
   if (err instanceof BackendApiError) {
     return err;
   }
@@ -118,11 +229,19 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
   };
   const status = typeof record.status === 'number' ? record.status : undefined;
   const rawMessage = typeof record.message === 'string' ? record.message : '';
+  const modelLabel = activeModel ? ` (${activeModel})` : '';
 
-  if (status === 429 || rawMessage.includes('RESOURCE_EXHAUSTED')) {
+  if (
+    status === 429 ||
+    rawMessage.includes('RESOURCE_EXHAUSTED') ||
+    /tokens per minute|requests per minute|rate limit/i.test(rawMessage)
+  ) {
+    const isInputTokenRateLimit = /input token|tokens per minute/i.test(rawMessage);
     return new BackendApiError(
       'RATE_LIMIT',
-      'Gemini API quota is temporarily exhausted. Please retry shortly or check your API key quota in Settings > Secrets.',
+      isInputTokenRateLimit
+        ? `Google AI Studio input token rate limit reached for${modelLabel}. Wait a moment or reduce conversation history length and retry.`
+        : `Google AI Studio quota or rate limit is temporarily exhausted${modelLabel}. Please retry shortly or check your API key quota in Settings > Secrets.`,
       429,
       true,
     );
@@ -136,7 +255,7 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
   ) {
     return new BackendApiError(
       'INVALID_CONFIG',
-      'Gemini API key was rejected. Please verify your GEMINI_API_KEY in Settings > Secrets.',
+      'Google AI Studio API key was rejected. Please verify your GEMINI_API_KEY in Settings > Secrets.',
       503,
       false,
     );
@@ -145,8 +264,40 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
   if (status === 404 || rawMessage.includes('NOT_FOUND')) {
     return new BackendApiError(
       'INVALID_CONFIG',
-      'Configured Gemini model is unavailable. Check GEMINI_MODEL server configuration.',
+      `Configured Google AI Studio model${modelLabel} is unavailable or unsupported. Check the selected model or GEMINI_MODEL server configuration.`,
       502,
+      false,
+    );
+  }
+
+  if (status === 400 || rawMessage.includes('INVALID_ARGUMENT')) {
+    const looksLikeContextLimit =
+      /token count exceeds|exceeds the maximum number of tokens|context length|input token limit/i.test(
+        rawMessage,
+      );
+    if (looksLikeContextLimit) {
+      return new BackendApiError(
+        'INVALID_REQUEST',
+        `Request exceeded the input token limit for${modelLabel}. Shorten the message or start a fresh conversation.`,
+        400,
+        false,
+      );
+    }
+
+    const looksLikeConfig =
+      /thinking|response_schema|response_mime_type|model|unsupported|parameter/i.test(rawMessage);
+    if (looksLikeConfig) {
+      return new BackendApiError(
+        'INVALID_CONFIG',
+        `Google AI Studio rejected the model or request parameter configuration${modelLabel}. Check model compatibility and GEMINI_THINKING_LEVEL.`,
+        400,
+        false,
+      );
+    }
+    return new BackendApiError(
+      'INVALID_REQUEST',
+      `Google AI Studio rejected the request payload as invalid${modelLabel}.`,
+      400,
       false,
     );
   }
@@ -154,7 +305,7 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
   if (status === 503 || rawMessage.includes('UNAVAILABLE')) {
     return new BackendApiError(
       'PROVIDER_UNAVAILABLE',
-      'AI provider is temporarily unavailable due to high demand. Please retry shortly.',
+      `AI provider${modelLabel} is temporarily unavailable due to high demand. Please retry shortly.`,
       503,
       true,
     );
@@ -163,7 +314,7 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
   if (status === 408 || rawMessage.toLowerCase().includes('timeout')) {
     return new BackendApiError(
       'TIMEOUT',
-      'Gemini request timed out. You can retry safely.',
+      `Google AI Studio request timed out${modelLabel}. You can retry safely.`,
       504,
       true,
     );
@@ -171,15 +322,16 @@ function mapGeminiError(err: unknown, signal?: AbortSignal): BackendApiError {
 
   return new BackendApiError(
     'PROVIDER_ERROR',
-    'Gemini could not complete the response right now. Please retry.',
+    `Google AI Studio could not complete the response right now${modelLabel}. Please retry.`,
     502,
     true,
   );
 }
 
 /**
- * Isolated server-side Gemini provider powered by @google/genai.
- * Uses server-side structured output schema and shared runtime validation.
+ * Isolated server-side Google AI Studio provider powered by @google/genai.
+ * Supports validated Gemini and Gemma models (e.g. gemini-3.8-flash, gemma-4-26b-a4b-it),
+ * isolating model-specific request parameters while enforcing the shared Companion Response Contract.
  * Never exposes raw provider internals, reasoning, or credentials to clients.
  */
 export class GeminiServerProvider implements ServerAIProvider {
@@ -187,18 +339,33 @@ export class GeminiServerProvider implements ServerAIProvider {
   readonly mode = 'real' as const;
 
   private readonly apiKey: string | null;
-  private readonly model: AllowedGeminiModel;
+  private model: AllowedGeminiModel;
+  private readonly thinkingLevel: GeminiThinkingLevel;
   private readonly modelConfigError: string | null;
   private client: GeminiModelsClient | null;
 
   constructor(
-    config: Pick<ServerConfig, 'geminiApiKey' | 'geminiModel' | 'modelConfigError'>,
+    config: Pick<ServerConfig, 'geminiApiKey' | 'geminiModel' | 'modelConfigError'> &
+      Partial<Pick<ServerConfig, 'geminiThinkingLevel'>>,
     injectedClient?: GeminiModelsClient,
   ) {
     this.apiKey = config.geminiApiKey;
     this.model = config.geminiModel;
+    this.thinkingLevel = config.geminiThinkingLevel ?? DEFAULT_GEMINI_THINKING_LEVEL;
     this.modelConfigError = config.modelConfigError;
     this.client = injectedClient ?? null;
+  }
+
+  getModel(): AllowedGeminiModel {
+    return this.model;
+  }
+
+  setModel(model: AllowedGeminiModel): void {
+    this.model = model;
+  }
+
+  getEffectiveThinkingLevel(model: AllowedGeminiModel = this.model): GeminiThinkingLevel {
+    return resolveEffectiveGoogleModelThinkingLevel(model, this.thinkingLevel);
   }
 
   private getOrCreateClient(): GeminiModelsClient {
@@ -228,11 +395,15 @@ export class GeminiServerProvider implements ServerAIProvider {
   }
 
   getStatus(): ServerProviderStatus {
+    const activeModel = this.model;
+    const effectiveThinking = this.getEffectiveThinkingLevel(activeModel);
+
     if (this.modelConfigError) {
       return {
         id: this.id,
         mode: this.mode,
-        model: this.model,
+        model: activeModel,
+        thinkingLevel: effectiveThinking,
         configured: false,
         configurationStatus: 'error',
         configurationNote: this.modelConfigError,
@@ -243,21 +414,23 @@ export class GeminiServerProvider implements ServerAIProvider {
       return {
         id: this.id,
         mode: this.mode,
-        model: this.model,
+        model: activeModel,
+        thinkingLevel: effectiveThinking,
         configured: false,
         configurationStatus: 'unconfigured',
         configurationNote:
-          'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable Gemini responses.',
+          'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable Google AI Studio responses.',
       };
     }
 
     return {
       id: this.id,
       mode: this.mode,
-      model: this.model,
+      model: activeModel,
+      thinkingLevel: effectiveThinking,
       configured: true,
       configurationStatus: 'ready',
-      configurationNote: `Server-side Gemini provider ready (${this.model}).`,
+      configurationNote: `Server-side Google AI Studio provider ready (${activeModel}, thinking=${effectiveThinking}).`,
     };
   }
 
@@ -269,42 +442,55 @@ export class GeminiServerProvider implements ServerAIProvider {
       throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
     }
 
+    // Capture the active model and effective thinking level once per request so runtime
+    // model switching never alters an in-flight request.
+    const activeModel = this.model;
+    const activeThinkingLevel = this.getEffectiveThinkingLevel(activeModel);
+
     const ai = this.getOrCreateClient();
     const contents = buildContents(request);
-    const isGemini4 = GEMINI_4_MODELS.has(this.model);
+    const requestConfig = buildGoogleModelRequestConfig({
+      model: activeModel,
+      systemPrompt: request.systemPrompt,
+      thinkingLevel: activeThinkingLevel,
+      signal,
+    });
+    const startedAt = Date.now();
 
     try {
       const response = await ai.models.generateContent({
-        model: this.model,
+        model: activeModel,
         contents,
-        config: {
-          systemInstruction: request.systemPrompt,
-          responseMimeType: 'application/json',
-          responseSchema: COMPANION_RESPONSE_SCHEMA,
-          ...(isGemini4
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
-          ...(signal ? { abortSignal: signal } : {}),
-        },
+        config: requestConfig,
       });
 
       if (signal?.aborted) {
         throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
       }
 
+      const durationMs = Date.now() - startedAt;
       const validated = validateAndNormalizeCompanionResponse(response.text);
       if (!validated.ok) {
         throw new BackendApiError(validated.errorCode, validated.message, 502, true);
       }
 
+      const usage = buildUsageDiagnostics(
+        activeModel,
+        activeThinkingLevel,
+        response.usageMetadata,
+        durationMs,
+        200,
+      );
+
       return {
-        model: this.model,
+        model: activeModel,
         response: validated.response,
         validationStatus: validated.validationStatus,
         validationNotes: validated.validationNotes,
+        usage,
       };
     } catch (err) {
-      throw mapGeminiError(err, signal);
+      throw mapGeminiError(err, signal, activeModel);
     }
   }
 }
