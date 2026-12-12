@@ -21,6 +21,7 @@ import type {
   StructuredConversationalIntent,
   StructuredEmotionalIntent,
 } from '../../shared/companionResponseContract';
+import type { ContextMonitoringSnapshot } from '../../shared/contextMonitoring';
 
 export type ConversationStatus =
   | 'idle'
@@ -160,6 +161,13 @@ export interface ContextLayerMetrics {
   includedMessageCount: number;
   totalConversationMessages: number;
   windowLimit: number;
+  layerTokens?: {
+    characterIdentity: number;
+    emotionalContext: number;
+    currentConversation: number;
+    userContext: number;
+    totalEstimatedInput: number;
+  };
 }
 
 export interface GenerationConfig {
@@ -329,6 +337,9 @@ export interface CompanionIntelligenceDiagnostics {
   lastResponseStatus: number | null;
   lastUsage: ProviderUsageDiagnostics | null;
   lastRequestDiagnostics: CompanionRequestDiagnostics | null;
+  currentContextOverview: ContextMonitoringSnapshot | null;
+  activeConversationMonitoring: ContextMonitoringSnapshot | null;
+  latestRequestMonitoring: ContextMonitoringSnapshot | null;
   lastErrorCode: AIErrorCode | null;
   validationStatus: ResponseValidationStatus;
   validationNotes: string[];

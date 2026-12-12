@@ -541,6 +541,10 @@ export class CloudflareWorkersAIProvider implements ServerAIProvider {
       validationStatus: validated.validationStatus,
       validationNotes: validated.validationNotes,
       usage,
+      monitoringMeta: {
+        additionalInstructionsText: WORKERS_AI_JSON_SYSTEM_REMINDER,
+        reservedOutputTokens: effectiveMaxTokens,
+      },
     };
   }
 }

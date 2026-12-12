@@ -5,6 +5,12 @@ import type {
   ProviderDescriptor,
   ProviderModelDescriptor,
 } from '../../../shared/companionApi';
+import type {
+  ContextMonitoringSnapshot,
+  ContextUtilizationStatus,
+  MetricSource,
+  MetricValue,
+} from '../../../shared/contextMonitoring';
 import type { AIProviderMode, ProviderCatalogState } from '@/types/intelligence';
 import type {
   AppSettings,
@@ -23,11 +29,15 @@ interface Props {
   initialSection?: SettingsSectionId;
   providerCatalog?: ProviderCatalogState;
   providerMode?: AIProviderMode;
+  contextOverview?: ContextMonitoringSnapshot | null;
+  latestRequestMonitoring?: ContextMonitoringSnapshot | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   initialSection: 'general',
   providerMode: 'real',
+  contextOverview: null,
+  latestRequestMonitoring: null,
 });
 
 const emit = defineEmits<{
@@ -107,6 +117,133 @@ function formatReadinessLabel(status: ProviderDescriptor['configurationStatus'])
     default:
       return 'Error';
   }
+}
+
+function formatTokenCount(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 'Unavailable';
+  }
+  return `${Math.round(value).toLocaleString()} tokens`;
+}
+
+function formatCompactTokenValue(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 'Unavailable';
+  }
+  return Math.round(value).toLocaleString();
+}
+
+function formatMetricSourceLabel(source: MetricSource): string {
+  switch (source) {
+    case 'actual':
+      return 'Actual';
+    case 'estimated':
+      return 'Estimated';
+    default:
+      return 'Unavailable';
+  }
+}
+
+function formatCapabilitySourceLabel(
+  source: ContextMonitoringSnapshot['capabilities']['capabilitySource'],
+): string {
+  switch (source) {
+    case 'verified':
+      return 'Verified';
+    case 'configured':
+      return 'Configured';
+    default:
+      return 'Unknown';
+  }
+}
+
+function formatUtilizationStatusLabel(status: ContextUtilizationStatus): string {
+  switch (status) {
+    case 'normal':
+      return 'Normal';
+    case 'elevated':
+      return 'Elevated';
+    case 'high':
+      return 'High';
+    case 'critical':
+      return 'Near limit';
+    case 'exceeded':
+      return 'Exceeded';
+    default:
+      return 'Unknown';
+  }
+}
+
+const overviewAuthoritativeInput = computed<MetricValue>(() => {
+  const overview = props.contextOverview;
+  if (!overview) {
+    return { value: null, source: 'unavailable' };
+  }
+  if (overview.usage.inputTokens.source === 'actual' && overview.usage.inputTokens.value !== null) {
+    return overview.usage.inputTokens;
+  }
+  return overview.contextComposition.totalEstimatedInputTokens;
+});
+
+const overviewProgressWidthPercent = computed<number>(() => {
+  const overview = props.contextOverview;
+  if (!overview) {
+    return 0;
+  }
+  if (overview.capacity.exceeded) {
+    return 100;
+  }
+  const pct = overview.capacity.utilizationPercent;
+  if (pct === null || !Number.isFinite(pct)) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, pct));
+});
+
+const compositionRows = computed(() => {
+  const comp = props.contextOverview?.contextComposition;
+  if (!comp) {
+    return [];
+  }
+  const total = comp.totalEstimatedInputTokens.value;
+  const items = [
+    { key: 'characterIdentity', label: 'Character Identity', metric: comp.characterIdentity, tone: 'identity' },
+    { key: 'emotionalContext', label: 'Emotional Context', metric: comp.emotionalContext, tone: 'emotion' },
+    { key: 'currentConversation', label: 'Current Conversation', metric: comp.currentConversation, tone: 'conversation' },
+    { key: 'userContext', label: 'User Context', metric: comp.userContext, tone: 'user' },
+    { key: 'additionalInstructions', label: 'Additional Instructions', metric: comp.additionalInstructions, tone: 'instructions' },
+  ];
+  return items.map((item) => {
+    const sharePercent =
+      item.metric.value !== null && typeof total === 'number' && total > 0
+        ? Math.round((item.metric.value / total) * 1000) / 10
+        : null;
+    return {
+      ...item,
+      sharePercent,
+    };
+  });
+});
+
+const latestRequestUsageRows = computed(() => {
+  const usage = props.latestRequestMonitoring?.usage;
+  if (!usage) {
+    return [];
+  }
+  return [
+    { key: 'input', label: 'Input tokens', metric: usage.inputTokens },
+    { key: 'output', label: 'Output tokens', metric: usage.outputTokens },
+    { key: 'thinking', label: 'Thinking / reasoning', metric: usage.thinkingTokens },
+    { key: 'total', label: 'Total tokens', metric: usage.totalTokens },
+  ];
+});
+
+function formatSnapshotTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 function handleSelectProvider(provider: ProviderDescriptor): void {
@@ -699,6 +836,331 @@ onUnmounted(() => {
                   </div>
                 </div>
 
+                <!-- Context & Usage -->
+                <div
+                  class="setting-row setting-row--stacked context-usage-section"
+                  aria-label="Context and Usage monitoring"
+                >
+                  <div class="setting-row__info">
+                    <span class="setting-row__label">Context &amp; Usage</span>
+                    <p class="setting-row__desc">
+                      Observational view of model context window capacity, active 4-layer context
+                      composition, and latest request token metrics.
+                    </p>
+                  </div>
+
+                  <template v-if="contextOverview">
+                    <!-- A. Context Overview -->
+                    <div class="context-card">
+                      <div class="context-card__header">
+                        <div class="context-card__title-group">
+                          <span class="context-card__title">Context Overview</span>
+                          <span
+                            class="context-pill"
+                            :class="`context-pill--${contextOverview.capabilities.capabilitySource}`"
+                          >
+                            Limits:
+                            {{ formatCapabilitySourceLabel(contextOverview.capabilities.capabilitySource) }}
+                          </span>
+                          <span
+                            v-if="contextOverview.providerMode === 'mock'"
+                            class="context-pill context-pill--mock"
+                          >
+                            Mock Mode
+                          </span>
+                        </div>
+                        <span
+                          class="context-status-badge"
+                          :class="`context-status-badge--${contextOverview.capacity.utilizationStatus}`"
+                        >
+                          {{
+                            formatUtilizationStatusLabel(
+                              contextOverview.capacity.utilizationStatus,
+                            )
+                          }}
+                        </span>
+                      </div>
+
+                      <div class="context-card__model-line">
+                        <span>
+                          {{ contextOverview.modelDisplayName ?? contextOverview.model }}
+                        </span>
+                        <code class="model-detail-card__api-id">{{ contextOverview.model }}</code>
+                      </div>
+
+                      <div class="context-progress">
+                        <div class="context-progress__top">
+                          <span class="context-progress__label">Usable input budget</span>
+                          <span
+                            class="context-progress__pct"
+                            :class="{
+                              'context-progress__pct--exceeded': contextOverview.capacity.exceeded,
+                            }"
+                          >
+                            <template v-if="contextOverview.capacity.utilizationStatus === 'unknown'">
+                              Utilization unavailable
+                            </template>
+                            <template
+                              v-else-if="
+                                contextOverview.capacity.exceeded &&
+                                contextOverview.capacity.utilizationPercent !== null
+                              "
+                            >
+                              {{ contextOverview.capacity.utilizationPercent.toFixed(1) }}% · Over
+                              budget (+{{
+                                formatCompactTokenValue(contextOverview.capacity.overflowTokens)
+                              }})
+                            </template>
+                            <template v-else-if="contextOverview.capacity.exceeded">
+                              Over budget (+{{
+                                formatCompactTokenValue(contextOverview.capacity.overflowTokens)
+                              }})
+                            </template>
+                            <template v-else>
+                              {{ contextOverview.capacity.utilizationPercent?.toFixed(1) }}% used
+                            </template>
+                          </span>
+                        </div>
+                        <div
+                          class="context-progress__track"
+                          role="progressbar"
+                          :aria-valuenow="
+                            contextOverview.capacity.utilizationPercent ?? undefined
+                          "
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                        >
+                          <div
+                            class="context-progress__fill"
+                            :class="`context-progress__fill--${contextOverview.capacity.utilizationStatus}`"
+                            :style="{ width: `${overviewProgressWidthPercent}%` }"
+                          />
+                        </div>
+                      </div>
+
+                      <div class="context-metrics-grid">
+                        <div class="context-metric-tile">
+                          <span class="context-metric-tile__label">Context window</span>
+                          <strong class="context-metric-tile__value">
+                            {{ formatTokenCount(contextOverview.capacity.contextWindowTokens) }}
+                          </strong>
+                        </div>
+
+                        <div class="context-metric-tile">
+                          <div class="context-metric-tile__label-row">
+                            <span class="context-metric-tile__label">Input usage</span>
+                            <span
+                              class="context-source-tag"
+                              :class="`context-source-tag--${overviewAuthoritativeInput.source}`"
+                            >
+                              {{ formatMetricSourceLabel(overviewAuthoritativeInput.source) }}
+                            </span>
+                          </div>
+                          <strong class="context-metric-tile__value">
+                            {{ formatTokenCount(overviewAuthoritativeInput.value) }}
+                          </strong>
+                        </div>
+
+                        <div class="context-metric-tile">
+                          <span class="context-metric-tile__label">Reserved output</span>
+                          <strong class="context-metric-tile__value">
+                            {{ formatTokenCount(contextOverview.capacity.reservedOutputTokens) }}
+                          </strong>
+                        </div>
+
+                        <div class="context-metric-tile">
+                          <span class="context-metric-tile__label">Remaining usable</span>
+                          <strong
+                            class="context-metric-tile__value"
+                            :class="{
+                              'context-metric-tile__value--danger':
+                                contextOverview.capacity.exceeded,
+                            }"
+                          >
+                            <template v-if="contextOverview.capacity.exceeded">
+                              0 (exceeded by
+                              {{
+                                formatCompactTokenValue(contextOverview.capacity.overflowTokens)
+                              }})
+                            </template>
+                            <template v-else>
+                              {{ formatTokenCount(contextOverview.capacity.availableInputTokens) }}
+                            </template>
+                          </strong>
+                        </div>
+                      </div>
+
+                      <p
+                        v-if="contextOverview.diagnostics.notes.length > 0"
+                        class="context-card__note"
+                      >
+                        {{ contextOverview.diagnostics.notes[0] }}
+                      </p>
+                    </div>
+
+                    <!-- B. Context Composition -->
+                    <div class="context-card">
+                      <div class="context-card__header">
+                        <span class="context-card__title">Context Composition</span>
+                        <span
+                          class="context-source-tag"
+                          :class="`context-source-tag--${contextOverview.contextComposition.totalEstimatedInputTokens.source}`"
+                        >
+                          {{
+                            formatMetricSourceLabel(
+                              contextOverview.contextComposition.totalEstimatedInputTokens.source,
+                            )
+                          }}
+                        </span>
+                      </div>
+
+                      <div
+                        v-if="
+                          (contextOverview.contextComposition.totalEstimatedInputTokens.value ?? 0) >
+                          0
+                        "
+                        class="context-comp-bar"
+                        aria-hidden="true"
+                      >
+                        <div
+                          v-for="row in compositionRows"
+                          :key="`bar-${row.key}`"
+                          class="context-comp-bar__segment"
+                          :class="`context-comp-bar__segment--${row.tone}`"
+                          :style="{ width: `${row.sharePercent ?? 0}%` }"
+                        />
+                      </div>
+
+                      <div class="context-comp-list">
+                        <div
+                          v-for="row in compositionRows"
+                          :key="row.key"
+                          class="context-comp-row"
+                        >
+                          <div class="context-comp-row__left">
+                            <span
+                              class="context-comp-row__dot"
+                              :class="`context-comp-row__dot--${row.tone}`"
+                              aria-hidden="true"
+                            />
+                            <span class="context-comp-row__label">{{ row.label }}</span>
+                          </div>
+                          <div class="context-comp-row__right">
+                            <span class="context-comp-row__value">
+                              {{ formatCompactTokenValue(row.metric.value) }}
+                              <template v-if="row.metric.value !== null"> tok</template>
+                            </span>
+                            <span v-if="row.sharePercent !== null" class="context-comp-row__pct">
+                              {{ row.sharePercent.toFixed(1) }}%
+                            </span>
+                            <span
+                              class="context-source-tag"
+                              :class="`context-source-tag--${row.metric.source}`"
+                            >
+                              {{ formatMetricSourceLabel(row.metric.source) }}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div class="context-comp-row context-comp-row--total">
+                          <span class="context-comp-row__label">Total estimated input</span>
+                          <span class="context-comp-row__value">
+                            {{
+                              formatTokenCount(
+                                contextOverview.contextComposition.totalEstimatedInputTokens.value,
+                              )
+                            }}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- C. Latest Request Usage -->
+                    <div class="context-card">
+                      <div class="context-card__header">
+                        <span class="context-card__title">Latest Request Usage</span>
+                        <span
+                          v-if="latestRequestMonitoring"
+                          class="context-pill"
+                          :class="
+                            latestRequestMonitoring.providerMode === 'mock'
+                              ? 'context-pill--mock'
+                              : 'context-pill--verified'
+                          "
+                        >
+                          {{
+                            latestRequestMonitoring.providerMode === 'mock'
+                              ? 'Mock · Simulated'
+                              : latestRequestMonitoring.provider
+                          }}
+                        </span>
+                      </div>
+
+                      <template v-if="latestRequestMonitoring">
+                        <div class="context-card__model-line">
+                          <span>
+                            {{
+                              latestRequestMonitoring.modelDisplayName ??
+                              latestRequestMonitoring.model
+                            }}
+                          </span>
+                          <span class="context-card__meta-inline">
+                            <template
+                              v-if="latestRequestMonitoring.diagnostics.requestDurationMs !== null"
+                            >
+                              {{ latestRequestMonitoring.diagnostics.requestDurationMs }} ms ·
+                            </template>
+                            {{
+                              formatSnapshotTimestamp(
+                                latestRequestMonitoring.diagnostics.timestamp,
+                              )
+                            }}
+                          </span>
+                        </div>
+
+                        <div class="context-metrics-grid">
+                          <div
+                            v-for="item in latestRequestUsageRows"
+                            :key="item.key"
+                            class="context-metric-tile"
+                          >
+                            <div class="context-metric-tile__label-row">
+                              <span class="context-metric-tile__label">{{ item.label }}</span>
+                              <span
+                                class="context-source-tag"
+                                :class="`context-source-tag--${item.metric.source}`"
+                              >
+                                {{ formatMetricSourceLabel(item.metric.source) }}
+                              </span>
+                            </div>
+                            <strong class="context-metric-tile__value">
+                              {{ formatTokenCount(item.metric.value) }}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <p
+                          v-if="latestRequestMonitoring.providerMode === 'mock'"
+                          class="context-card__note"
+                        >
+                          Mock Provider runs locally and never fabricates provider token usage; all
+                          provider usage metrics remain Unavailable.
+                        </p>
+                      </template>
+
+                      <p v-else class="context-card__note">
+                        No completed AI request in this session yet. Send a message to inspect
+                        provider-reported token usage.
+                      </p>
+                    </div>
+                  </template>
+
+                  <p v-else class="setting-row__desc">
+                    Context monitoring snapshot will initialize once a conversation and active
+                    model are ready.
+                  </p>
+                </div>
+
                 <div class="setting-row setting-row--stacked">
                   <div class="setting-row__info">
                     <span class="setting-row__label">Response style</span>
@@ -1194,6 +1656,365 @@ onUnmounted(() => {
     border: 1px solid rgba(239, 68, 68, 0.32);
     background-color: rgba(239, 68, 68, 0.1);
     color: #fca5a5;
+  }
+}
+
+.context-usage-section {
+  gap: 12px;
+}
+
+.context-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: $radius-sm;
+  border: 1px solid $color-border-subtle;
+  background-color: var(--control-subtle-bg);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  &__title-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: 600;
+    color: $color-text-primary;
+  }
+
+  &__model-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: $font-size-xs;
+    color: $color-text-secondary;
+  }
+
+  &__meta-inline {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.7rem;
+    color: $color-text-muted;
+  }
+
+  &__note {
+    margin: 0;
+    font-size: 0.71rem;
+    line-height: 1.42;
+    color: $color-text-muted;
+  }
+}
+
+.context-pill,
+.context-status-badge,
+.context-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.context-pill {
+  &--verified {
+    background-color: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+  }
+
+  &--configured {
+    background-color: rgba($color-lavender-500, 0.18);
+    color: $color-accent-text;
+  }
+
+  &--unknown,
+  &--mock {
+    background-color: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+  }
+}
+
+.context-status-badge {
+  &--normal {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+
+  &--elevated {
+    background-color: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+  }
+
+  &--high {
+    background-color: rgba(249, 115, 22, 0.18);
+    color: #fb923c;
+  }
+
+  &--critical,
+  &--exceeded {
+    background-color: rgba(239, 68, 68, 0.18);
+    color: #f87171;
+  }
+
+  &--unknown {
+    background-color: var(--control-subtle-hover);
+    color: $color-text-muted;
+  }
+}
+
+.context-source-tag {
+  padding: 1px 6px;
+  font-size: 0.62rem;
+
+  &--actual {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+
+  &--estimated {
+    background-color: rgba($color-lavender-500, 0.16);
+    color: $color-accent-text;
+  }
+
+  &--unavailable {
+    background-color: var(--control-subtle-hover);
+    color: $color-text-muted;
+  }
+}
+
+.context-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+
+  &__top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.72rem;
+  }
+
+  &__label {
+    color: $color-text-secondary;
+  }
+
+  &__pct {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-primary;
+
+    &--exceeded {
+      color: #f87171;
+    }
+  }
+
+  &__track {
+    height: 7px;
+    border-radius: 999px;
+    background-color: var(--control-subtle-hover);
+    overflow: hidden;
+  }
+
+  &__fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width $duration-fast $ease-out-expo;
+
+    &--normal {
+      background: linear-gradient(90deg, $color-lavender-500, #34d399);
+    }
+
+    &--elevated {
+      background-color: #fbbf24;
+    }
+
+    &--high {
+      background-color: #fb923c;
+    }
+
+    &--critical,
+    &--exceeded {
+      background-color: #ef4444;
+    }
+
+    &--unknown {
+      background-color: transparent;
+    }
+  }
+}
+
+.context-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+
+  @include mobile-only {
+    grid-template-columns: 1fr;
+  }
+}
+
+.context-metric-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid $color-border-subtle;
+  background-color: rgba(255, 255, 255, 0.02);
+
+  &__label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  &__label {
+    font-size: 0.68rem;
+    color: $color-text-muted;
+  }
+
+  &__value {
+    font-size: $font-size-xs;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-primary;
+
+    &--danger {
+      color: #f87171;
+    }
+  }
+}
+
+.context-comp-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: var(--control-subtle-hover);
+  gap: 1px;
+
+  &__segment {
+    height: 100%;
+    min-width: 2px;
+
+    &--identity {
+      background-color: $color-lavender-500;
+    }
+
+    &--emotion {
+      background-color: #f472b6;
+    }
+
+    &--conversation {
+      background-color: #34d399;
+    }
+
+    &--user {
+      background-color: #60a5fa;
+    }
+
+    &--instructions {
+      background-color: #fbbf24;
+    }
+  }
+}
+
+.context-comp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.context-comp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.73rem;
+
+  &__left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  &__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+
+    &--identity {
+      background-color: $color-lavender-500;
+    }
+
+    &--emotion {
+      background-color: #f472b6;
+    }
+
+    &--conversation {
+      background-color: #34d399;
+    }
+
+    &--user {
+      background-color: #60a5fa;
+    }
+
+    &--instructions {
+      background-color: #fbbf24;
+    }
+  }
+
+  &__label {
+    color: $color-text-secondary;
+  }
+
+  &__right {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+
+  &__value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-primary;
+  }
+
+  &__pct {
+    font-size: 0.67rem;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-muted;
+    min-width: 38px;
+    text-align: right;
+  }
+
+  &--total {
+    padding-top: 6px;
+    border-top: 1px dashed $color-border-subtle;
+
+    .context-comp-row__label {
+      font-weight: 600;
+      color: $color-text-primary;
+    }
   }
 }
 

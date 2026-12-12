@@ -5,6 +5,7 @@ import {
   type BackendProviderId,
   type CloudflareDiagnosticProbeMode,
   type CompanionApiCharacterContext,
+  type CompanionApiContextBreakdown,
   type CompanionApiGenerationOptions,
   type CompanionApiMessage,
   type CompanionApiRequestPayload,
@@ -178,6 +179,45 @@ function validateOptions(rawOptions: unknown): CompanionApiGenerationOptions | u
   return validated;
 }
 
+function validateContextBreakdown(
+  rawBreakdown: unknown,
+): CompanionApiContextBreakdown | undefined {
+  if (rawBreakdown === undefined) {
+    return undefined;
+  }
+  if (!isPlainObject(rawBreakdown)) {
+    reject('"contextBreakdown" must be an object when provided.');
+  }
+
+  const fields = [
+    'characterIdentityTokens',
+    'emotionalContextTokens',
+    'currentConversationTokens',
+    'userContextTokens',
+  ] as const;
+
+  const allowedKeys = new Set<string>(fields);
+  for (const key of Object.keys(rawBreakdown)) {
+    if (!allowedKeys.has(key)) {
+      reject(`Unknown field "${key}" in "contextBreakdown".`);
+    }
+  }
+
+  const validated: CompanionApiContextBreakdown = {};
+  for (const field of fields) {
+    const val = rawBreakdown[field];
+    if (val === undefined) {
+      continue;
+    }
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 2_000_000) {
+      reject(`"contextBreakdown.${field}" must be a non-negative finite number.`);
+    }
+    validated[field] = Math.round(val);
+  }
+
+  return validated;
+}
+
 /**
  * Validates all incoming Companion API requests as untrusted input.
  * Rejects client-controlled provider/model overrides and enforces strict size & schema limits.
@@ -216,6 +256,7 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
   const messages = validateMessages(body.messages);
   const characterContext = validateCharacterContext(body.characterContext);
   const options = validateOptions(body.options);
+  const contextBreakdown = validateContextBreakdown(body.contextBreakdown);
 
   return {
     requestId,
@@ -225,6 +266,7 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
     messages,
     characterContext,
     ...(options ? { options } : {}),
+    ...(contextBreakdown ? { contextBreakdown } : {}),
   };
 }
 

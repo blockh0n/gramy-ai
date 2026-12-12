@@ -15,6 +15,18 @@ import type {
   CloudflareDiagnosticProbeMode,
   CompanionRequestDiagnostics,
 } from '../../shared/companionApi';
+import {
+  findCatalogModelByApiId,
+  resolveModelContextCapabilities,
+  type AIModelContextCapabilities,
+} from '../../shared/aiModelCatalog';
+import {
+  buildContextMonitoringSnapshot,
+  collectPreparedContextComposition,
+  estimatedMetric,
+  unavailableMetric,
+  type ContextMonitoringSnapshot,
+} from '../../shared/contextMonitoring';
 import type { NormalizedCompanionResponse } from '../../shared/companionResponseContract';
 import {
   CompanionAIError,
@@ -119,6 +131,9 @@ export function useCompanionIntelligence(
   const lastResponseStatus = ref<number | null>(null);
   const lastUsage = ref<CompanionIntelligenceDiagnostics['lastUsage']>(null);
   const lastRequestDiagnostics = ref<CompanionRequestDiagnostics | null>(null);
+  const latestRequestMonitoring = ref<ContextMonitoringSnapshot | null>(null);
+  const contextMonitoringByConversation = ref<Record<string, ContextMonitoringSnapshot>>({});
+  const monitoringMessageCountByConversation = ref<Record<string, number>>({});
   const lastErrorCode = ref<AIErrorCode | null>(null);
   const lastContextMessageCount = ref<number>(0);
   const lastContextMetrics = ref<ContextLayerMetrics | null>(null);
@@ -417,6 +432,87 @@ export function useCompanionIntelligence(
         validated.message,
         params.channel,
       );
+
+      // Build and store isolated Context Monitoring snapshot for this completed request
+      try {
+        const snapshotProviderId =
+          provider.mode === 'mock'
+            ? 'mock'
+            : (proxyDiag?.diagnostics.provider ??
+                backendHealth.value.activeProvider ??
+                provider.id);
+        const snapshotModel =
+          provider.mode === 'mock'
+            ? provider.model
+            : (proxyDiag?.diagnostics.model ?? proxyDiag?.usage?.model ?? request.model);
+
+        const resolvedCapabilities = resolveActiveCapabilitiesFor(
+          snapshotProviderId,
+          snapshotModel,
+        );
+        const completedSession = conversations.getConversationById(originConversationId);
+        const messageCountAfterReply = completedSession?.messages.length ?? 0;
+
+        let snapshot: ContextMonitoringSnapshot;
+        if (provider.mode === 'real' && proxyDiag?.contextMonitoring) {
+          snapshot = proxyDiag.contextMonitoring;
+        } else {
+          const lt = request.contextMetrics.layerTokens;
+          const fallbackComposition = collectPreparedContextComposition({
+            systemPrompt: request.systemPrompt,
+            messages: request.conversationContext.messages,
+            userMessage: request.userMessage,
+            layerBreakdown: lt
+              ? {
+                  characterIdentityTokens: lt.characterIdentity,
+                  emotionalContextTokens: lt.emotionalContext,
+                  currentConversationTokens: lt.currentConversation,
+                  userContextTokens: lt.userContext,
+                }
+              : null,
+            additionalInstructionsText: provider.mode === 'mock' ? '' : undefined,
+          });
+          snapshot = buildContextMonitoringSnapshot({
+            requestId: reqId,
+            conversationId: originConversationId,
+            provider: snapshotProviderId,
+            providerMode: provider.mode,
+            model: snapshotModel,
+            modelDisplayName: resolveDisplayNameFor(snapshotProviderId, snapshotModel),
+            capabilities: resolvedCapabilities,
+            contextComposition: fallbackComposition,
+            providerUsage:
+              provider.mode === 'mock' || !proxyDiag?.usage
+                ? null
+                : {
+                    inputTokens: proxyDiag.usage.inputTokens,
+                    outputTokens: proxyDiag.usage.outputTokens,
+                    thinkingTokens: proxyDiag.usage.thinkingTokens,
+                    totalTokens: proxyDiag.usage.totalTokens,
+                  },
+            reservedOutputTokens: request.generationConfig.maxTokens,
+            requestDurationMs: durationMs,
+          });
+        }
+
+        const latestSeqForOriginSnapshot =
+          latestRequestSeqByConversation.get(originConversationId) ?? reqSeq;
+        if (reqSeq >= latestSeqForOriginSnapshot && savedMessage) {
+          contextMonitoringByConversation.value = {
+            ...contextMonitoringByConversation.value,
+            [originConversationId]: snapshot,
+          };
+          monitoringMessageCountByConversation.value = {
+            ...monitoringMessageCountByConversation.value,
+            [originConversationId]: messageCountAfterReply,
+          };
+        }
+        if (reqSeq >= latestRequestSeq) {
+          latestRequestMonitoring.value = snapshot;
+        }
+      } catch {
+        // Strictly observational: monitoring failures never disrupt companion replies.
+      }
 
       // 7. Coordinate validated emotional intent & reaction with Character Engine
       const latestSeqForOrigin =
@@ -884,6 +980,176 @@ export function useCompanionIntelligence(
     }
   }
 
+  function resolveActiveCapabilitiesFor(
+    providerId: string,
+    modelId: string,
+  ): AIModelContextCapabilities {
+    const providerEntry = providerCatalog.value.providers.find((p) => p.id === providerId);
+    const catalogMatch = providerEntry?.models.find(
+      (m) =>
+        m.id.toLowerCase() === modelId.toLowerCase() ||
+        m.apiModelId.toLowerCase() === modelId.toLowerCase(),
+    );
+    if (catalogMatch?.contextCapabilities) {
+      return catalogMatch.contextCapabilities;
+    }
+    return resolveModelContextCapabilities(providerId, modelId);
+  }
+
+  function resolveDisplayNameFor(providerId: string, modelId: string): string {
+    if (providerId === 'mock') {
+      return 'Built-in local mock';
+    }
+    const providerEntry = providerCatalog.value.providers.find((p) => p.id === providerId);
+    const catalogMatch = providerEntry?.models.find(
+      (m) =>
+        m.id.toLowerCase() === modelId.toLowerCase() ||
+        m.apiModelId.toLowerCase() === modelId.toLowerCase(),
+    );
+    if (catalogMatch?.displayName) {
+      return catalogMatch.displayName;
+    }
+    if (
+      providerId === 'gemini' ||
+      providerId === 'cloudflare' ||
+      providerId === 'cloudflare-workers-ai'
+    ) {
+      const shared = findCatalogModelByApiId(providerId, modelId);
+      if (shared) {
+        return shared.displayName;
+      }
+    }
+    return modelId;
+  }
+
+  const activeConversationMonitoring = computed<ContextMonitoringSnapshot | null>(() => {
+    const activeId = conversations.activeConversationId.value;
+    if (!activeId) {
+      return null;
+    }
+    return contextMonitoringByConversation.value[activeId] ?? null;
+  });
+
+  const currentContextOverview = computed<ContextMonitoringSnapshot | null>(() => {
+    const provider = activeProvider.value;
+    const active = conversations.activeConversation.value;
+    const health = backendHealth.value;
+    const catalog = providerCatalog.value;
+    const isReal = provider.mode === 'real';
+
+    const resolvedProviderId = isReal
+      ? (catalog.activeProvider ?? health.activeProvider ?? provider.id)
+      : 'mock';
+    const resolvedModelId = isReal
+      ? (catalog.activeApiModelId ?? health.model ?? provider.model)
+      : provider.model;
+    const resolvedDisplayName = isReal
+      ? (catalog.activeModelDisplayName ??
+          health.modelDisplayName ??
+          resolveDisplayNameFor(resolvedProviderId, resolvedModelId))
+      : 'Built-in local mock';
+
+    const capabilities = resolveActiveCapabilitiesFor(resolvedProviderId, resolvedModelId);
+
+    const previewSession = active ?? {
+      id: 'preview-active-session',
+      title: 'Current Context',
+      messages: [],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+
+    const previewRequest = buildCompanionAIRequest({
+      requestId: 'ctx-preview',
+      conversation: previewSession,
+      userMessage: '',
+      channel: 'text',
+      personality: character.personality.value,
+      emotionalSnapshot: character.getEmotionalSnapshot(),
+      settings,
+      model: resolvedModelId,
+      contextWindowSize: contextWindowSize.value,
+      excludedMessageIds: active ? getExcludedMessageIdsForBuild(active.id) : undefined,
+    });
+
+    const lt = previewRequest.contextMetrics.layerTokens;
+    const lastCompletedForChat = active
+      ? (contextMonitoringByConversation.value[active.id] ?? null)
+      : null;
+    const recordedMsgCount = active
+      ? monitoringMessageCountByConversation.value[active.id]
+      : undefined;
+
+    const matchesLatestCompleted = Boolean(
+      lastCompletedForChat &&
+        active &&
+        lastCompletedForChat.provider === resolvedProviderId &&
+        lastCompletedForChat.model === resolvedModelId &&
+        recordedMsgCount === active.messages.length &&
+        resolvedProviderId !== 'mock',
+    );
+
+    const baseReserved =
+      resolvedProviderId === 'cloudflare-workers-ai'
+        ? Math.max(1024, previewRequest.generationConfig.maxTokens)
+        : previewRequest.generationConfig.maxTokens;
+
+    const additionalInstructions = matchesLatestCompleted
+      ? lastCompletedForChat!.contextComposition.additionalInstructions
+      : unavailableMetric();
+
+    const composition = lt
+      ? {
+          characterIdentity: estimatedMetric(lt.characterIdentity),
+          emotionalContext: estimatedMetric(lt.emotionalContext),
+          currentConversation: estimatedMetric(lt.currentConversation),
+          userContext: estimatedMetric(lt.userContext),
+          additionalInstructions,
+          totalEstimatedInputTokens: estimatedMetric(
+            lt.characterIdentity +
+              lt.emotionalContext +
+              lt.currentConversation +
+              lt.userContext +
+              (additionalInstructions.value ?? 0),
+          ),
+        }
+      : collectPreparedContextComposition({
+          systemPrompt: previewRequest.systemPrompt,
+          messages: previewRequest.conversationContext.messages,
+          userMessage: '',
+        });
+
+    return buildContextMonitoringSnapshot({
+      requestId: matchesLatestCompleted
+        ? lastCompletedForChat!.requestId
+        : 'live-context-preview',
+      conversationId: previewSession.id,
+      provider: resolvedProviderId,
+      providerMode: resolvedProviderId === 'mock' ? 'mock' : provider.mode,
+      model: resolvedModelId,
+      modelDisplayName: resolvedDisplayName,
+      capabilities,
+      contextComposition: composition,
+      providerUsage: matchesLatestCompleted
+        ? {
+            inputTokens: lastCompletedForChat!.usage.inputTokens.value,
+            outputTokens: lastCompletedForChat!.usage.outputTokens.value,
+            thinkingTokens: lastCompletedForChat!.usage.thinkingTokens.value,
+            totalTokens: lastCompletedForChat!.usage.totalTokens.value,
+          }
+        : null,
+      reservedOutputTokens: matchesLatestCompleted
+        ? lastCompletedForChat!.capacity.reservedOutputTokens
+        : baseReserved,
+      requestDurationMs: matchesLatestCompleted
+        ? lastCompletedForChat!.diagnostics.requestDurationMs
+        : null,
+      timestamp: matchesLatestCompleted
+        ? lastCompletedForChat!.diagnostics.timestamp
+        : new Date().toISOString(),
+    });
+  });
+
   const diagnostics = computed<CompanionIntelligenceDiagnostics>(() => {
     const provider = activeProvider.value;
     const active = conversations.activeConversation.value;
@@ -926,6 +1192,9 @@ export function useCompanionIntelligence(
       lastResponseStatus: lastResponseStatus.value,
       lastUsage: lastUsage.value,
       lastRequestDiagnostics: lastRequestDiagnostics.value,
+      currentContextOverview: currentContextOverview.value,
+      activeConversationMonitoring: activeConversationMonitoring.value,
+      latestRequestMonitoring: latestRequestMonitoring.value,
       lastErrorCode: lastErrorCode.value,
       validationStatus: lastValidationStatus.value,
       validationNotes: lastValidationNotes.value,

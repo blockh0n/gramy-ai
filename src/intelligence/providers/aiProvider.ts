@@ -18,6 +18,7 @@ import {
   type SetActiveModelResponse,
   type SetActiveProviderResponse,
 } from '../../../shared/companionApi';
+import type { ContextMonitoringSnapshot } from '../../../shared/contextMonitoring';
 import {
   CompanionAIError,
   type AIErrorCode,
@@ -61,6 +62,7 @@ export interface PerRequestProxyDiagnostics {
   responseContentType: string | null;
   validationNotes: string[];
   usage: ProviderUsageDiagnostics | null;
+  contextMonitoring: ContextMonitoringSnapshot | null;
   diagnostics: CompanionRequestDiagnostics;
 }
 
@@ -297,6 +299,7 @@ export class BackendProxyAIProvider implements AIProvider {
   private _lastHttpStatus: number | null = null;
   private _lastValidationNotes: string[] = [];
   private _lastUsage: ProviderUsageDiagnostics | null = null;
+  private _lastContextMonitoring: ContextMonitoringSnapshot | null = null;
   private _lastRequestDiagnostics: CompanionRequestDiagnostics | null = null;
   private readonly requestDiagnosticsById = new Map<string, PerRequestProxyDiagnostics>();
 
@@ -346,6 +349,10 @@ export class BackendProxyAIProvider implements AIProvider {
     return this._lastUsage;
   }
 
+  get lastContextMonitoring(): ContextMonitoringSnapshot | null {
+    return this._lastContextMonitoring;
+  }
+
   get lastRequestDiagnostics(): CompanionRequestDiagnostics | null {
     return this._lastRequestDiagnostics;
   }
@@ -368,6 +375,7 @@ export class BackendProxyAIProvider implements AIProvider {
     this._lastHttpStatus = entry.httpStatus;
     this._lastValidationNotes = [...entry.validationNotes];
     this._lastUsage = entry.usage;
+    this._lastContextMonitoring = entry.contextMonitoring;
     this._lastRequestDiagnostics = entry.diagnostics;
   }
 
@@ -754,6 +762,16 @@ export class BackendProxyAIProvider implements AIProvider {
         temperature: request.generationConfig.temperature,
         maxOutputTokens: request.generationConfig.maxTokens,
       },
+      ...(request.contextMetrics.layerTokens
+        ? {
+            contextBreakdown: {
+              characterIdentityTokens: request.contextMetrics.layerTokens.characterIdentity,
+              emotionalContextTokens: request.contextMetrics.layerTokens.emotionalContext,
+              currentConversationTokens: request.contextMetrics.layerTokens.currentConversation,
+              userContextTokens: request.contextMetrics.layerTokens.userContext,
+            },
+          }
+        : {}),
     };
   }
 
@@ -806,6 +824,7 @@ export class BackendProxyAIProvider implements AIProvider {
         responseContentType: null,
         validationNotes: [],
         usage: null,
+        contextMonitoring: null,
         diagnostics,
       });
       throw new CompanionAIError('CANCELLED', 'Generation was cancelled.', false);
@@ -859,6 +878,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw parsed.error;
@@ -886,6 +906,7 @@ export class BackendProxyAIProvider implements AIProvider {
             responseContentType: parsed.contentType || null,
             validationNotes: [],
             usage: null,
+            contextMonitoring: null,
             diagnostics,
           });
           throw new CompanionAIError(
@@ -907,6 +928,7 @@ export class BackendProxyAIProvider implements AIProvider {
             responseContentType: parsed.contentType || null,
             validationNotes: [],
             usage: null,
+            contextMonitoring: null,
             diagnostics,
           });
           throw new CompanionAIError(
@@ -927,6 +949,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw new CompanionAIError(
@@ -948,6 +971,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw new CompanionAIError(
@@ -975,6 +999,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw new CompanionAIError(
@@ -1016,11 +1041,15 @@ export class BackendProxyAIProvider implements AIProvider {
         backendDiagnostics: parsedBody.diagnostics,
       });
 
+      const contextMonitoring =
+        parsedBody.contextMonitoring ?? parsedBody.diagnostics?.contextMonitoring ?? null;
+
       this.recordRequestDiagnostics(request.requestId, {
         httpStatus: response.status,
         responseContentType: parsed.contentType || null,
         validationNotes,
         usage,
+        contextMonitoring,
         diagnostics,
       });
 
@@ -1042,6 +1071,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw new CompanionAIError(
@@ -1063,6 +1093,7 @@ export class BackendProxyAIProvider implements AIProvider {
           responseContentType: null,
           validationNotes: [],
           usage: null,
+          contextMonitoring: null,
           diagnostics,
         });
         throw new CompanionAIError('CANCELLED', 'Generation was cancelled.', false, error);
@@ -1078,6 +1109,7 @@ export class BackendProxyAIProvider implements AIProvider {
         responseContentType: null,
         validationNotes: [],
         usage: null,
+        contextMonitoring: null,
         diagnostics,
       });
       throw new CompanionAIError(

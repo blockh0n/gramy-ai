@@ -12,6 +12,10 @@ import type {
 } from '@/types/intelligence';
 import type { AppSettings } from '@/types/settings';
 import { getDominantPersonalityTrait } from '@/core/personalityEngine';
+import {
+  estimatePreparedConversationTokens,
+  estimateTextTokens,
+} from '../../shared/contextMonitoring';
 import { buildStructuredSystemPrompt } from './personalityPromptBuilder';
 
 export const DEFAULT_CONTEXT_WINDOW_SIZE = 10;
@@ -174,6 +178,14 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     0,
   );
 
+  const characterIdentityTokens = estimateTextTokens(structuredPrompt.identityText);
+  const emotionalContextTokens = estimateTextTokens(structuredPrompt.emotionalContextText);
+  const currentConversationTokens = estimatePreparedConversationTokens(
+    conversationContext.messages,
+    trimmedUserMessage,
+  );
+  const userContextTokens = estimateTextTokens(userContextSection);
+
   const contextMetrics: ContextLayerMetrics = {
     identityChars: structuredPrompt.identityChars,
     emotionalContextChars: structuredPrompt.emotionalContextChars,
@@ -183,6 +195,17 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     includedMessageCount: conversationContext.messages.length,
     totalConversationMessages: conversationContext.totalMessageCount,
     windowLimit: conversationContext.windowLimit,
+    layerTokens: {
+      characterIdentity: characterIdentityTokens,
+      emotionalContext: emotionalContextTokens,
+      currentConversation: currentConversationTokens,
+      userContext: userContextTokens,
+      totalEstimatedInput:
+        characterIdentityTokens +
+        emotionalContextTokens +
+        currentConversationTokens +
+        userContextTokens,
+    },
   };
 
   const maxTokensByLength =

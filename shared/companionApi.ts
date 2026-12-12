@@ -1,8 +1,9 @@
-import type { AIModelQuotaInfo } from './aiModelCatalog.ts';
+import type { AIModelContextCapabilities, AIModelQuotaInfo } from './aiModelCatalog.ts';
 import type {
   ContractValidationStatus,
   NormalizedCompanionResponse,
 } from './companionResponseContract.ts';
+import type { ContextMonitoringSnapshot } from './contextMonitoring.ts';
 
 /**
  * Shared Companion API Contracts (Frontend <-> Node.js Backend)
@@ -71,6 +72,13 @@ export interface CompanionApiGenerationOptions {
   maxOutputTokens?: number;
 }
 
+export interface CompanionApiContextBreakdown {
+  characterIdentityTokens?: number;
+  emotionalContextTokens?: number;
+  currentConversationTokens?: number;
+  userContextTokens?: number;
+}
+
 export interface CompanionApiRequestPayload {
   requestId: string;
   conversationId: string;
@@ -79,6 +87,7 @@ export interface CompanionApiRequestPayload {
   messages: CompanionApiMessage[];
   characterContext: CompanionApiCharacterContext;
   options?: CompanionApiGenerationOptions;
+  contextBreakdown?: CompanionApiContextBreakdown;
 }
 
 export type CompanionApiNormalizedResponse = NormalizedCompanionResponse;
@@ -117,6 +126,7 @@ export interface CompanionRequestDiagnostics {
   errorCode: string | null;
   cancellationReason: RequestCancellationReason | null;
   usage: CompanionApiUsageDiagnostics | null;
+  contextMonitoring?: ContextMonitoringSnapshot | null;
 }
 
 export interface CompanionApiSuccessResponse {
@@ -128,6 +138,7 @@ export interface CompanionApiSuccessResponse {
   validationStatus?: ContractValidationStatus;
   validationNotes?: string[];
   usage?: CompanionApiUsageDiagnostics;
+  contextMonitoring?: ContextMonitoringSnapshot;
   diagnostics?: CompanionRequestDiagnostics;
 }
 
@@ -163,6 +174,7 @@ export interface ProviderModelDescriptor {
   apiModelId: string;
   description: string;
   quota?: AIModelQuotaInfo;
+  contextCapabilities?: AIModelContextCapabilities;
   available: boolean;
   availabilityNote: string;
 }

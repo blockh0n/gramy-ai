@@ -986,6 +986,11 @@ export class CloudflareAIProvider implements ServerAIProvider {
       validationStatus: validated.validationStatus,
       validationNotes: validated.validationNotes,
       usage,
+      monitoringMeta: {
+        additionalInstructionsText: CLOUDFLARE_JSON_SYSTEM_REMINDER,
+        reservedOutputTokens:
+          typeof requestBody.max_tokens === 'number' ? requestBody.max_tokens : null,
+      },
     };
   }
 

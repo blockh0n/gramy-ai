@@ -1,4 +1,7 @@
-import { findCatalogModelByApiId } from '../shared/aiModelCatalog.ts';
+import {
+  findCatalogModelByApiId,
+  resolveModelContextCapabilities,
+} from '../shared/aiModelCatalog.ts';
 import {
   COMPANION_API_VERSION,
   type BackendProviderId,
@@ -14,6 +17,11 @@ import {
   type SetActiveModelResponse,
   type SetActiveProviderResponse,
 } from '../shared/companionApi.ts';
+import {
+  buildContextMonitoringSnapshot,
+  collectPreparedContextComposition,
+  type ContextMonitoringSnapshot,
+} from '../shared/contextMonitoring.ts';
 import { BackendApiError, isAbortError, normalizeToBackendApiError } from './errors.ts';
 import type { ProviderRegistry } from './providers/providerRegistry.ts';
 
@@ -198,12 +206,41 @@ export class CompanionAIService {
     let providerStartedAt: string | null = null;
     let providerCompletedAt: string | null = null;
 
+    // Collect pre-request context composition snapshot from prepared request layers (non-blocking)
+    let preparedBreakdown = payload.contextBreakdown
+      ? {
+          characterIdentityTokens: payload.contextBreakdown.characterIdentityTokens ?? null,
+          emotionalContextTokens: payload.contextBreakdown.emotionalContextTokens ?? null,
+          currentConversationTokens: payload.contextBreakdown.currentConversationTokens ?? null,
+          userContextTokens: payload.contextBreakdown.userContextTokens ?? null,
+        }
+      : null;
+    try {
+      // Validate server-side layer extraction does not fail; keeps collection strictly non-invasive.
+      if (!preparedBreakdown) {
+        const preCollected = collectPreparedContextComposition({
+          systemPrompt: payload.systemPrompt,
+          messages: payload.messages,
+          userMessage: payload.userMessage,
+        });
+        preparedBreakdown = {
+          characterIdentityTokens: preCollected.characterIdentity.value,
+          emotionalContextTokens: preCollected.emotionalContext.value,
+          currentConversationTokens: preCollected.currentConversation.value,
+          userContextTokens: preCollected.userContext.value,
+        };
+      }
+    } catch {
+      preparedBreakdown = null;
+    }
+
     const finalizeDiagnostics = (fields: {
       model?: string | null;
       httpStatus: number;
       errorCode: string | null;
       cancellationReason: RequestCancellationReason | null;
       usage?: CompanionApiSuccessResponse['usage'] | null;
+      contextMonitoring?: ContextMonitoringSnapshot | null;
     }): CompanionRequestDiagnostics => {
       const completedMs = Date.now();
       const diagnostics: CompanionRequestDiagnostics = {
@@ -221,6 +258,9 @@ export class CompanionAIService {
         errorCode: fields.errorCode,
         cancellationReason: fields.cancellationReason,
         usage: fields.usage ?? null,
+        ...(fields.contextMonitoring !== undefined
+          ? { contextMonitoring: fields.contextMonitoring }
+          : {}),
       };
       if (options.logDiagnostics !== false) {
         logSanitizedRequestDiagnostics(diagnostics);
@@ -253,7 +293,7 @@ export class CompanionAIService {
 
     try {
       providerStartedAt = new Date().toISOString();
-      const { model, response, validationStatus, validationNotes, usage } =
+      const { model, response, validationStatus, validationNotes, usage, monitoringMeta } =
         await provider.generateResponse(payload, controller.signal);
       providerCompletedAt = new Date().toISOString();
 
@@ -275,12 +315,61 @@ export class CompanionAIService {
         );
       }
 
+      let contextMonitoring: ContextMonitoringSnapshot | undefined;
+      try {
+        const capabilities = resolveModelContextCapabilities(provider.id, model);
+        const catalogEntry =
+          provider.id === 'mock' ? null : findCatalogModelByApiId(provider.id, model);
+        const contextComposition = collectPreparedContextComposition({
+          systemPrompt: payload.systemPrompt,
+          messages: payload.messages,
+          userMessage: payload.userMessage,
+          layerBreakdown: preparedBreakdown,
+          additionalInstructionsText: monitoringMeta?.additionalInstructionsText,
+          ...(capabilities.charsPerToken
+            ? { estimationParams: { customCharsPerToken: capabilities.charsPerToken } }
+            : {}),
+        });
+        const reservedOutputTokens =
+          monitoringMeta?.reservedOutputTokens !== undefined
+            ? monitoringMeta.reservedOutputTokens
+            : (payload.options?.maxOutputTokens ?? null);
+
+        contextMonitoring = buildContextMonitoringSnapshot({
+          requestId: payload.requestId,
+          conversationId: payload.conversationId,
+          provider: provider.id,
+          providerMode: provider.mode,
+          model,
+          modelDisplayName:
+            provider.id === 'mock'
+              ? 'Built-in local mock'
+              : (catalogEntry?.displayName ?? model),
+          capabilities,
+          contextComposition,
+          providerUsage: usage
+            ? {
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                thinkingTokens: usage.thinkingTokens,
+                totalTokens: usage.totalTokens,
+              }
+            : null,
+          reservedOutputTokens,
+          requestDurationMs: Math.max(0, Date.now() - requestStartedMs),
+          timestamp: providerCompletedAt,
+        });
+      } catch {
+        contextMonitoring = undefined;
+      }
+
       const diagnostics = finalizeDiagnostics({
         model,
         httpStatus: 200,
         errorCode: null,
         cancellationReason: null,
         usage: usage ?? null,
+        ...(contextMonitoring ? { contextMonitoring } : {}),
       });
 
       return {
@@ -292,6 +381,7 @@ export class CompanionAIService {
         ...(validationStatus ? { validationStatus } : {}),
         ...(validationNotes && validationNotes.length > 0 ? { validationNotes } : {}),
         ...(usage ? { usage } : {}),
+        ...(contextMonitoring ? { contextMonitoring } : {}),
         diagnostics,
       };
     } catch (err) {

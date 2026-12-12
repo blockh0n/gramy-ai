@@ -489,12 +489,23 @@ export class GeminiServerProvider implements ServerAIProvider {
         200,
       );
 
+      const catalogEntry = findCatalogModelByApiId('gemini', activeModel);
+      const isGemmaModel = catalogEntry?.capabilities.thinkingStrategy === 'gemma-minimal';
+
       return {
         model: activeModel,
         response: validated.response,
         validationStatus: validated.validationStatus,
         validationNotes: validated.validationNotes,
         usage,
+        monitoringMeta: {
+          additionalInstructionsText: isGemmaModel ? GEMMA_JSON_SYSTEM_REMINDER : '',
+          reservedOutputTokens:
+            typeof request.options?.maxOutputTokens === 'number' &&
+            Number.isFinite(request.options.maxOutputTokens)
+              ? Math.round(request.options.maxOutputTokens)
+              : null,
+        },
       };
     } catch (err) {
       throw mapGeminiError(err, signal, activeModel);

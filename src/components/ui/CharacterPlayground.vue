@@ -6,6 +6,7 @@ import type {
   CloudflareParameterProbeKey,
   ProviderDescriptor,
 } from '../../../shared/companionApi';
+import type { MetricSource, MetricValue } from '../../../shared/contextMonitoring';
 import {
   ALL_CHARACTER_MOODS,
   ALL_CHARACTER_STATES,
@@ -179,6 +180,38 @@ function formatCloudflareCategory(category: CloudflareErrorCategory | null): str
     default:
       return '—';
   }
+}
+
+const contextOverviewSnapshot = computed(
+  () => props.intelligenceDiagnostics.currentContextOverview,
+);
+
+const latestContextSnapshot = computed(
+  () => props.intelligenceDiagnostics.latestRequestMonitoring,
+);
+
+const showMonitoringCapabilities = ref(false);
+
+function formatContextNumber(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 'Unavailable';
+  }
+  return Math.round(value).toLocaleString();
+}
+
+function formatShortMetric(metric: MetricValue): string {
+  const src =
+    metric.source === 'actual' ? 'act' : metric.source === 'estimated' ? 'est' : 'unavail';
+  if (metric.value === null) {
+    return `Unavailable [${src}]`;
+  }
+  return `${Math.round(metric.value).toLocaleString()} [${src}]`;
+}
+
+function formatSourceShort(source: MetricSource): string {
+  if (source === 'actual') return 'actual';
+  if (source === 'estimated') return 'estimated';
+  return 'unavailable';
 }
 
 function toggleOpen(): void {
@@ -1367,6 +1400,191 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- Context Monitoring (Developer Telemetry) -->
+        <div class="playground-section" aria-label="Context Monitoring developer diagnostics">
+          <div class="playground-section__label">
+            <span>Context Monitoring</span>
+            <span
+              v-if="contextOverviewSnapshot"
+              class="playground-provider-badge"
+              :class="{
+                'playground-provider-badge--ready':
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'normal',
+                'playground-provider-badge--unconfigured':
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'elevated' ||
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'high' ||
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'unknown',
+                'playground-provider-badge--error':
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'critical' ||
+                  contextOverviewSnapshot.capacity.utilizationStatus === 'exceeded',
+              }"
+            >
+              {{
+                contextOverviewSnapshot.capacity.exceeded
+                  ? `OVERFLOW +${formatContextNumber(contextOverviewSnapshot.capacity.overflowTokens)}`
+                  : contextOverviewSnapshot.capacity.utilizationPercent !== null
+                    ? `${contextOverviewSnapshot.capacity.utilizationPercent.toFixed(1)}%`
+                    : 'Unknown'
+              }}
+            </span>
+          </div>
+
+          <div v-if="contextOverviewSnapshot" class="playground-provider-summary">
+            <div class="playground-provider-summary__row">
+              <span>Chat / Req</span>
+              <span
+                class="playground-diag-row__mono"
+                :title="`${contextOverviewSnapshot.conversationId} · ${contextOverviewSnapshot.requestId}`"
+              >
+                {{ contextOverviewSnapshot.conversationId }} · {{ contextOverviewSnapshot.requestId }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Mode / Conf</span>
+              <span class="playground-diag-row__mono">
+                {{ contextOverviewSnapshot.diagnostics.estimationMode }} ·
+                {{ contextOverviewSnapshot.diagnostics.confidence }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Window / Max Out</span>
+              <span class="playground-diag-row__mono">
+                {{ formatContextNumber(contextOverviewSnapshot.capabilities.contextWindowTokens) }} /
+                {{ formatContextNumber(contextOverviewSnapshot.capabilities.maxOutputTokens) }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Usable / Res / Rem</span>
+              <span class="playground-diag-row__mono">
+                {{ formatContextNumber(contextOverviewSnapshot.capacity.usableInputTokens) }} /
+                {{ formatContextNumber(contextOverviewSnapshot.capacity.reservedOutputTokens) }} /
+                {{ formatContextNumber(contextOverviewSnapshot.capacity.availableInputTokens) }}
+              </span>
+            </div>
+
+            <div class="playground-diag-divider" aria-hidden="true" />
+
+            <div class="playground-provider-summary__row">
+              <span>L1 Identity</span>
+              <span class="playground-diag-row__mono">
+                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.characterIdentity) }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>L2 Emotion</span>
+              <span class="playground-diag-row__mono">
+                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.emotionalContext) }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>L3 Conversation</span>
+              <span class="playground-diag-row__mono">
+                {{
+                  formatShortMetric(
+                    contextOverviewSnapshot.contextComposition.currentConversation,
+                  )
+                }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>L4 User Context</span>
+              <span class="playground-diag-row__mono">
+                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.userContext) }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <span>Addtl Instr</span>
+              <span class="playground-diag-row__mono">
+                {{
+                  formatShortMetric(
+                    contextOverviewSnapshot.contextComposition.additionalInstructions,
+                  )
+                }}
+              </span>
+            </div>
+            <div class="playground-provider-summary__row">
+              <strong>Est Input Total</strong>
+              <strong class="playground-diag-row__mono">
+                {{
+                  formatShortMetric(
+                    contextOverviewSnapshot.contextComposition.totalEstimatedInputTokens,
+                  )
+                }}
+              </strong>
+            </div>
+
+            <template v-if="latestContextSnapshot">
+              <div class="playground-diag-divider" aria-hidden="true" />
+              <div class="playground-provider-summary__row">
+                <span>Last Req</span>
+                <span class="playground-diag-row__mono">
+                  {{ latestContextSnapshot.requestId }} ·
+                  {{
+                    latestContextSnapshot.diagnostics.requestDurationMs !== null
+                      ? `${latestContextSnapshot.diagnostics.requestDurationMs}ms`
+                      : '—'
+                  }}
+                </span>
+              </div>
+              <div class="playground-provider-summary__row">
+                <span>Act vs Est In</span>
+                <span class="playground-diag-row__mono">
+                  {{ formatShortMetric(latestContextSnapshot.usage.inputTokens) }} vs
+                  {{
+                    formatShortMetric(
+                      latestContextSnapshot.contextComposition.totalEstimatedInputTokens,
+                    )
+                  }}
+                </span>
+              </div>
+              <div class="playground-provider-summary__row">
+                <span>Out / Think / Tot</span>
+                <span class="playground-diag-row__mono">
+                  {{ formatContextNumber(latestContextSnapshot.usage.outputTokens.value) }} /
+                  {{ formatContextNumber(latestContextSnapshot.usage.thinkingTokens.value) }} /
+                  {{ formatContextNumber(latestContextSnapshot.usage.totalTokens.value) }}
+                  ({{ formatSourceShort(latestContextSnapshot.usage.totalTokens.source) }})
+                </span>
+              </div>
+            </template>
+
+            <div class="playground-diag-divider" aria-hidden="true" />
+            <div class="playground-provider-summary__row">
+              <span>Capabilities</span>
+              <button
+                type="button"
+                class="playground-section__reset"
+                :aria-expanded="showMonitoringCapabilities"
+                @click="showMonitoringCapabilities = !showMonitoringCapabilities"
+              >
+                {{ showMonitoringCapabilities ? 'Hide' : 'Details' }}
+              </button>
+            </div>
+
+            <div v-if="showMonitoringCapabilities" class="playground-context-details">
+              <div>
+                source={{ contextOverviewSnapshot.capabilities.capabilitySource }} · usageReporting={{
+                  contextOverviewSnapshot.capabilities.supportsUsageReporting ? 'yes' : 'no'
+                }}
+                · mode={{ contextOverviewSnapshot.capabilities.tokenEstimationMode }}
+              </div>
+              <div v-if="contextOverviewSnapshot.capabilities.capabilityNote">
+                {{ contextOverviewSnapshot.capabilities.capabilityNote }}
+              </div>
+              <div
+                v-for="(note, idx) in contextOverviewSnapshot.diagnostics.notes"
+                :key="idx"
+              >
+                • {{ note }}
+              </div>
+            </div>
+          </div>
+
+          <p v-else class="playground-note">
+            Context monitoring snapshot unavailable for active state.
+          </p>
+        </div>
+
         <!-- Companion Intelligence Controls -->
         <div class="playground-section">
           <div class="playground-section__label">
@@ -2167,6 +2385,17 @@ onUnmounted(() => {
       color: $color-accent-text;
     }
   }
+}
+
+.playground-context-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+  font-size: 0.64rem;
+  line-height: 1.38;
+  color: $color-text-muted;
+  word-break: break-word;
 }
 
 .playground-cf-detail {

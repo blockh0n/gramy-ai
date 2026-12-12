@@ -23,6 +23,10 @@ export interface ServerProviderGenerationResult {
   validationStatus?: ContractValidationStatus;
   validationNotes?: string[];
   usage?: CompanionApiUsageDiagnostics;
+  monitoringMeta?: {
+    additionalInstructionsText?: string | null;
+    reservedOutputTokens?: number | null;
+  };
 }
 
 export interface ServerAIProvider {

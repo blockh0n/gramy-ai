@@ -19,8 +19,25 @@ export type ModelThinkingStrategy = 'gemini-configured' | 'gemma-minimal' | 'non
 export interface AIModelQuotaInfo {
   readonly freeTierNote: string;
   readonly observedLimitsNote?: string;
-  /** Always informational; never treated as a guaranteed remaining project quota. */
   readonly isInformationalOnly: true;
+}
+
+export type ContextTokenEstimationMode =
+  | 'provider'
+  | 'tokenizer'
+  | 'approximate'
+  | 'unavailable';
+
+export type ContextCapabilitySource = 'verified' | 'configured' | 'unknown';
+
+export interface AIModelContextCapabilities {
+  readonly contextWindowTokens: number | null;
+  readonly maxOutputTokens: number | null;
+  readonly supportsUsageReporting: boolean;
+  readonly tokenEstimationMode: ContextTokenEstimationMode;
+  readonly capabilitySource: ContextCapabilitySource;
+  readonly capabilityNote?: string;
+  readonly charsPerToken?: number;
 }
 
 export interface AIModelCapabilities {
@@ -40,6 +57,7 @@ export interface AIModelCatalogEntry {
   readonly description: string;
   readonly quota?: AIModelQuotaInfo;
   readonly capabilities: AIModelCapabilities;
+  readonly contextCapabilities: AIModelContextCapabilities;
 }
 
 export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
@@ -63,6 +81,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportedThinkingLevels: ['LOW', 'MEDIUM', 'HIGH'],
       defaultThinkingLevel: 'LOW',
     },
+    contextCapabilities: {
+      contextWindowTokens: 1_048_576,
+      maxOutputTokens: 65_536,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
+    },
   },
   {
     id: 'google-gemini-3-1-flash-lite',
@@ -84,6 +111,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       thinkingStrategy: 'gemini-configured',
       supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
       defaultThinkingLevel: 'LOW',
+    },
+    contextCapabilities: {
+      contextWindowTokens: 1_048_576,
+      maxOutputTokens: 65_536,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
     },
   },
   {
@@ -107,6 +143,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
       defaultThinkingLevel: 'LOW',
     },
+    contextCapabilities: {
+      contextWindowTokens: 1_048_576,
+      maxOutputTokens: 65_536,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
+    },
   },
   {
     id: 'google-gemma-4-26b-a4b-it',
@@ -127,6 +172,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       thinkingStrategy: 'gemma-minimal',
       supportedThinkingLevels: ['MINIMAL', 'HIGH'],
       defaultThinkingLevel: 'MINIMAL',
+    },
+    contextCapabilities: {
+      contextWindowTokens: 262_144,
+      maxOutputTokens: 32_768,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
     },
   },
   {
@@ -149,6 +203,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportedThinkingLevels: ['MINIMAL', 'HIGH'],
       defaultThinkingLevel: 'MINIMAL',
     },
+    contextCapabilities: {
+      contextWindowTokens: 262_144,
+      maxOutputTokens: 32_768,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
+    },
   },
   // --- Cloudflare AI Gateway ---
   {
@@ -168,6 +231,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsJsonObjectMode: true,
       thinkingStrategy: 'none',
       defaultThinkingLevel: null,
+    },
+    contextCapabilities: {
+      contextWindowTokens: 1_048_576,
+      maxOutputTokens: 65_536,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'configured',
+      capabilityNote:
+        'Configured from upstream Gemini 3.8 Flash specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
     },
   },
   // --- Cloudflare Workers AI ---
@@ -191,6 +263,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       thinkingStrategy: 'none',
       defaultThinkingLevel: null,
     },
+    contextCapabilities: {
+      contextWindowTokens: 131_072,
+      maxOutputTokens: 131_072,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Cloudflare Workers AI model reference documents a 131,072-token context window.',
+    },
   },
   {
     id: 'workers-ai-gemma-4-26b-a4b-it',
@@ -211,6 +292,15 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsJsonObjectMode: true,
       thinkingStrategy: 'none',
       defaultThinkingLevel: null,
+    },
+    contextCapabilities: {
+      contextWindowTokens: 256_000,
+      maxOutputTokens: null,
+      supportsUsageReporting: true,
+      tokenEstimationMode: 'provider',
+      capabilitySource: 'verified',
+      capabilityNote:
+        'Cloudflare Workers AI documents a 256,000-token context window; maximum output limit is not fixed in Workers AI model metadata.',
     },
   },
 ] as const;
@@ -237,10 +327,16 @@ export function findCatalogModelByApiId(
   if (!normalized) {
     return null;
   }
+  const normalizedNoPrefix =
+    providerId === 'gemini' && normalized.startsWith('models/')
+      ? normalized.slice('models/'.length)
+      : normalized;
   return (
     AI_MODEL_CATALOG.find(
       (entry) =>
-        entry.providerId === providerId && entry.apiModelId.toLowerCase() === normalized,
+        entry.providerId === providerId &&
+        (entry.apiModelId.toLowerCase() === normalized ||
+          entry.apiModelId.toLowerCase() === normalizedNoPrefix),
     ) ?? null
   );
 }
@@ -257,11 +353,17 @@ export function resolveCatalogModelForProvider(
   if (!normalized) {
     return null;
   }
+  const normalizedNoPrefix =
+    providerId === 'gemini' && normalized.startsWith('models/')
+      ? normalized.slice('models/'.length)
+      : normalized;
   return (
     AI_MODEL_CATALOG.find(
       (entry) =>
         entry.providerId === providerId &&
-        (entry.id.toLowerCase() === normalized || entry.apiModelId.toLowerCase() === normalized),
+        (entry.id.toLowerCase() === normalized ||
+          entry.apiModelId.toLowerCase() === normalized ||
+          entry.apiModelId.toLowerCase() === normalizedNoPrefix),
     ) ?? null
   );
 }
@@ -291,4 +393,82 @@ export function getDefaultCatalogModelForProvider(
   providerId: BackendProviderId,
 ): AIModelCatalogEntry | null {
   return getCatalogModelsForProvider(providerId)[0] ?? null;
+}
+
+export type ContextCapabilityOverridesMap = Readonly<
+  Record<string, Partial<AIModelContextCapabilities>>
+>;
+
+/**
+ * Resolves context window & token capability metadata for a provider + model pair.
+ *
+ * - Never copies limits from sibling models when a model is unknown.
+ * - Handles provider-scoped IDs (Google AI Studio, Cloudflare AI Gateway, Workers AI).
+ * - Exposes unverified/custom models safely with `capabilitySource: 'unknown'` and `null` limits
+ *   while allowing explicit configurable overrides.
+ */
+export function resolveModelContextCapabilities(
+  providerId: BackendProviderId | string | null | undefined,
+  modelIdentifier: string | null | undefined,
+  customOverrides?: ContextCapabilityOverridesMap,
+): AIModelContextCapabilities {
+  const normalizedProvider = (providerId ?? '').trim().toLowerCase() as BackendProviderId;
+  const rawModel = (modelIdentifier ?? '').trim();
+
+  const applyOverride = (base: AIModelContextCapabilities): AIModelContextCapabilities => {
+    if (!customOverrides || !rawModel) {
+      return base;
+    }
+    const scopedKey = `${normalizedProvider}:${rawModel}`.toLowerCase();
+    const directKey = rawModel.toLowerCase();
+    const match = Object.entries(customOverrides).find(([key]) => {
+      const k = key.trim().toLowerCase();
+      return k === scopedKey || k === directKey;
+    });
+    if (!match) {
+      return base;
+    }
+    const override = match[1];
+    return {
+      ...base,
+      ...override,
+      capabilitySource: override.capabilitySource ?? 'configured',
+    };
+  };
+
+  if (normalizedProvider === 'mock') {
+    return applyOverride({
+      contextWindowTokens: null,
+      maxOutputTokens: null,
+      supportsUsageReporting: false,
+      tokenEstimationMode: 'approximate',
+      capabilitySource: 'unknown',
+      capabilityNote:
+        'Local Mock Provider simulates replies locally and does not enforce a real model context window.',
+    });
+  }
+
+  if (
+    rawModel &&
+    (normalizedProvider === 'gemini' ||
+      normalizedProvider === 'cloudflare' ||
+      normalizedProvider === 'cloudflare-workers-ai')
+  ) {
+    const matched = resolveCatalogModelForProvider(normalizedProvider, rawModel);
+    if (matched) {
+      return applyOverride(matched.contextCapabilities);
+    }
+  }
+
+  const providerStr = (providerId ?? '').trim().toLowerCase();
+  return applyOverride({
+    contextWindowTokens: null,
+    maxOutputTokens: null,
+    supportsUsageReporting: providerStr !== '' && providerStr !== 'mock',
+    tokenEstimationMode: 'approximate',
+    capabilitySource: 'unknown',
+    capabilityNote: rawModel
+      ? `Context window and output token limits for "${rawModel}" are not verified in the catalog.`
+      : 'Active model is not selected or its context capabilities are unknown.',
+  });
 }

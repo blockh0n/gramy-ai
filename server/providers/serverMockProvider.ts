@@ -1,9 +1,12 @@
 import type {
-  CompanionApiNormalizedResponse,
   CompanionApiRequestPayload,
 } from '../../shared/companionApi.ts';
 import { BackendApiError } from '../errors.ts';
-import type { ServerAIProvider, ServerProviderStatus } from './types.ts';
+import type {
+  ServerAIProvider,
+  ServerProviderGenerationResult,
+  ServerProviderStatus,
+} from './types.ts';
 
 /**
  * Lightweight server-side mock provider used ONLY when AI_PROVIDER=mock is explicitly set
@@ -28,7 +31,7 @@ export class ServerMockProvider implements ServerAIProvider {
   async generateResponse(
     request: CompanionApiRequestPayload,
     signal?: AbortSignal,
-  ): Promise<{ model: string; response: CompanionApiNormalizedResponse }> {
+  ): Promise<ServerProviderGenerationResult> {
     if (signal?.aborted) {
       throw new BackendApiError('CANCELLED', 'Generation was cancelled.', 499, false);
     }
@@ -41,6 +44,14 @@ export class ServerMockProvider implements ServerAIProvider {
       response: {
         message,
         conversationalIntent: { type: 'answering', reason: 'Server mock echo response' },
+      },
+      monitoringMeta: {
+        additionalInstructionsText: '',
+        reservedOutputTokens:
+          typeof request.options?.maxOutputTokens === 'number' &&
+          Number.isFinite(request.options.maxOutputTokens)
+            ? Math.round(request.options.maxOutputTokens)
+            : null,
       },
     };
   }

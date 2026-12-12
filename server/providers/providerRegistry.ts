@@ -344,6 +344,7 @@ export class ProviderRegistry {
       apiModelId: entry.apiModelId,
       description: entry.description,
       ...(entry.quota ? { quota: entry.quota } : {}),
+      contextCapabilities: entry.contextCapabilities,
       available: ready,
       availabilityNote: ready
         ? `Available via ${meta.name}.`

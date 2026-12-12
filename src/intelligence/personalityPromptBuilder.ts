@@ -109,6 +109,8 @@ export interface StructuredSystemPromptResult {
   systemPrompt: string;
   identityChars: number;
   emotionalContextChars: number;
+  identityText: string;
+  emotionalContextText: string;
 }
 
 // Cache stable Layer 1 identity blocks by profile + settings key so core identity stays consistent across turns
@@ -256,6 +258,8 @@ export function buildStructuredSystemPrompt(
     systemPrompt: `${stableLayer}\n\n${dynamicLayer}`,
     identityChars: stableLayer.length,
     emotionalContextChars: dynamicLayer.length,
+    identityText: stableLayer,
+    emotionalContextText: dynamicLayer,
   };
 }
 

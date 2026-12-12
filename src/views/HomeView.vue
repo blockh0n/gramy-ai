@@ -454,6 +454,8 @@ onUnmounted(() => {
       :initial-section="settingsInitialSection"
       :provider-catalog="intelligence.diagnostics.value.providerCatalog"
       :provider-mode="intelligence.providerMode.value"
+      :context-overview="intelligence.diagnostics.value.currentContextOverview"
+      :latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"
       @close="isSettingsOpen = false"
       @select-plan="selectSubscriptionPlan"
       @select-backend-provider="intelligence.selectBackendProvider"
