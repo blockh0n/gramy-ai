@@ -112,6 +112,14 @@ const activeProviderDescriptor = computed<ProviderDescriptor | null>(() => {
   return catalog.providers.find((item) => item.id === catalog.activeProvider) ?? null;
 });
 
+const activeModelDescriptor = computed(() => {
+  const provider = activeProviderDescriptor.value;
+  if (!provider || !provider.activeModelId) {
+    return null;
+  }
+  return provider.models.find((m) => m.id === provider.activeModelId) ?? null;
+});
+
 function formatReadinessLabel(status: ProviderDescriptor['configurationStatus']): string {
   switch (status) {
     case 'ready':
@@ -620,6 +628,9 @@ onUnmounted(() => {
               class="playground-diag-row__mono"
               :title="intelligenceDiagnostics.configurationNote ?? intelligenceDiagnostics.activeModel"
             >
+              <template v-if="activeProviderDescriptor?.modelDisplayName">
+                {{ activeProviderDescriptor.modelDisplayName }} ·
+              </template>
               {{ intelligenceDiagnostics.activeModel }}
               <span v-if="intelligenceDiagnostics.thinkingLevel" class="playground-diag-row__sub">
                 · {{ intelligenceDiagnostics.thinkingLevel }}
@@ -1069,12 +1080,51 @@ onUnmounted(() => {
                 {{ formatReadinessLabel(activeProviderDescriptor.configurationStatus) }} (local)
               </span>
             </div>
+            <div v-if="activeModelDescriptor" class="playground-provider-summary__row">
+              <span>Model Readiness</span>
+              <span
+                class="playground-provider-badge"
+                :class="
+                  activeModelDescriptor.available
+                    ? 'playground-provider-badge--ready'
+                    : 'playground-provider-badge--unconfigured'
+                "
+              >
+                {{ activeModelDescriptor.available ? 'Available' : 'Unavailable' }}
+              </span>
+            </div>
             <div class="playground-provider-summary__row">
               <span>Startup Default</span>
               <span class="playground-diag-row__mono">
                 {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'gemini' }}
               </span>
             </div>
+            <div
+              v-if="intelligenceDiagnostics.lastRequestDiagnostics"
+              class="playground-provider-summary__row"
+            >
+              <span>Last Request</span>
+              <span class="playground-diag-row__mono">
+                {{ intelligenceDiagnostics.lastRequestDiagnostics.totalDurationMs }}ms
+                <template v-if="intelligenceDiagnostics.lastRequestDiagnostics.errorCode">
+                  · {{ intelligenceDiagnostics.lastRequestDiagnostics.errorCode }}
+                </template>
+                <template v-else-if="intelligenceDiagnostics.lastUsage">
+                  · in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} / out
+                  {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—' }}
+                  <template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
+                    / thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}
+                  </template>
+                </template>
+              </span>
+            </div>
+            <p
+              v-if="activeModelDescriptor?.quota"
+              class="playground-provider-summary__hint"
+            >
+              <strong>Informational note (not live quota):</strong>
+              {{ activeModelDescriptor.quota.freeTierNote }}
+            </p>
             <p class="playground-provider-summary__hint">
               AI provider and model selection is managed in
               <strong>Application Settings → AI Assistant</strong>.
@@ -1113,6 +1163,14 @@ onUnmounted(() => {
               {{ intelligenceDiagnostics.cloudflareDiagnostics.loading ? 'Refreshing…' : 'Refresh' }}
             </button>
           </div>
+
+          <p
+            v-if="activeProviderDescriptor?.id === 'cloudflare-workers-ai'"
+            class="playground-provider-summary__hint"
+          >
+            Cloudflare Workers AI runs directly with account credentials and does not require AI
+            Gateway probes below.
+          </p>
 
           <template v-if="cloudflareDiagSnapshot">
             <div class="playground-provider-summary">

@@ -106,7 +106,7 @@ async function startTestServer(
 }
 
 test('1. Centralized AI Model Catalog defines exact scoped models, IDs, and informational quota metadata', () => {
-  assert.equal(AI_MODEL_CATALOG.length, 3);
+  assert.equal(AI_MODEL_CATALOG.length, 8);
 
   const googleModels = getCatalogModelsForProvider('gemini');
   assert.deepEqual(
@@ -122,9 +122,24 @@ test('1. Centralized AI Model Catalog defines exact scoped models, IDs, and info
         apiModelId: 'gemini-3.8-flash',
       },
       {
+        id: 'google-gemini-3-1-flash-lite',
+        displayName: 'Gemini 3.1 Flash-Lite',
+        apiModelId: 'gemini-3.1-flash-lite',
+      },
+      {
+        id: 'google-gemini-3-5-flash-lite',
+        displayName: 'Gemini 3.5 Flash-Lite',
+        apiModelId: 'gemini-3.5-flash-lite',
+      },
+      {
         id: 'google-gemma-4-26b-a4b-it',
         displayName: 'Gemma 4 26B A4B Instruct',
         apiModelId: 'gemma-4-26b-a4b-it',
+      },
+      {
+        id: 'google-gemma-4-31b-it',
+        displayName: 'Gemma 4 31B IT',
+        apiModelId: 'gemma-4-31b-it',
       },
     ],
   );
@@ -181,9 +196,13 @@ test('2 & 3 & 5. Runtime model switching, provider-model compatibility validatio
 
     const googleProvider = initialProviders.providers.find((p) => p.id === 'gemini');
     const cfProvider = initialProviders.providers.find((p) => p.id === 'cloudflare');
+    const workersAiProvider = initialProviders.providers.find(
+      (p) => p.id === 'cloudflare-workers-ai',
+    );
     const mockProvider = initialProviders.providers.find((p) => p.id === 'mock');
-    assert.equal(googleProvider?.models.length, 2);
+    assert.equal(googleProvider?.models.length, 5);
     assert.equal(cfProvider?.models.length, 1);
+    assert.equal(workersAiProvider?.models.length, 2);
     assert.equal(mockProvider?.models.length, 0);
 
     // Switch Google AI Studio model -> Gemma 4 26B A4B Instruct

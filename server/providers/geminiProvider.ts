@@ -124,6 +124,13 @@ export function resolveEffectiveGoogleModelThinkingLevel(
   if (catalogEntry?.capabilities.thinkingStrategy === 'gemma-minimal') {
     return 'MINIMAL';
   }
+  const supported = catalogEntry?.capabilities.supportedThinkingLevels;
+  if (supported && !supported.includes(configuredThinkingLevel)) {
+    return (
+      (catalogEntry.capabilities.defaultThinkingLevel as GeminiThinkingLevel | null) ??
+      DEFAULT_GEMINI_THINKING_LEVEL
+    );
+  }
   return configuredThinkingLevel;
 }
 

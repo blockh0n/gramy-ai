@@ -17,6 +17,7 @@ import {
 import { loadServerConfig, type AllowedGeminiModel, type ServerConfig } from '../config.ts';
 import { BackendApiError } from '../errors.ts';
 import { CloudflareAIProvider } from './cloudflareProvider.ts';
+import { CloudflareWorkersAIProvider } from './cloudflareWorkersAiProvider.ts';
 import { GeminiServerProvider } from './geminiProvider.ts';
 import { ServerMockProvider } from './serverMockProvider.ts';
 import type { ServerAIProvider, ServerProviderStatus } from './types.ts';
@@ -35,9 +36,15 @@ const PROVIDER_METADATA: Record<BackendProviderId, ProviderStaticMetadata> = {
     apiLabel: 'Google Gemini API',
   },
   cloudflare: {
-    name: 'Cloudflare AI',
+    name: 'Cloudflare AI Gateway',
     description: 'Models routed through Cloudflare AI Gateway.',
     apiLabel: 'Cloudflare AI Gateway REST API',
+  },
+  'cloudflare-workers-ai': {
+    name: 'Cloudflare Workers AI',
+    description:
+      'Direct Workers AI model execution using Cloudflare account credentials (no AI Gateway required).',
+    apiLabel: 'Cloudflare Workers AI REST API',
   },
   mock: {
     name: 'Mock Provider',
@@ -58,7 +65,7 @@ function isSupportedProviderId(value: unknown): value is BackendProviderId {
  * Lightweight server-side provider and model registry.
  *
  * - Initializes all provider instances once from server environment configuration.
- * - Starts with AI_PROVIDER / GEMINI_MODEL / CLOUDFLARE_MODEL as startup defaults.
+ * - Starts with AI_PROVIDER / GEMINI_MODEL / CLOUDFLARE_MODEL / CLOUDFLARE_WORKERS_AI_MODEL defaults.
  * - Supports safe in-memory runtime switching between ready providers and their
  *   catalog-validated models without disrupting in-flight requests.
  * - Runtime selection is process-local and resets to startup defaults on server restart.
@@ -76,6 +83,7 @@ export class ProviderRegistry {
     this.activeProviderId = config.aiProvider;
     this.providers.set('gemini', new GeminiServerProvider(config));
     this.providers.set('cloudflare', new CloudflareAIProvider(config));
+    this.providers.set('cloudflare-workers-ai', new CloudflareWorkersAIProvider(config));
     this.providers.set('mock', new ServerMockProvider());
 
     const initialDescriptor = this.buildProviderDescriptor(this.startupProviderId);
@@ -112,6 +120,10 @@ export class ProviderRegistry {
 
   getCloudflareProvider(): CloudflareAIProvider {
     return this.providers.get('cloudflare') as CloudflareAIProvider;
+  }
+
+  getCloudflareWorkersAiProvider(): CloudflareWorkersAIProvider {
+    return this.providers.get('cloudflare-workers-ai') as CloudflareWorkersAIProvider;
   }
 
   /**
@@ -181,6 +193,10 @@ export class ProviderRegistry {
     }
     if (providerId === 'cloudflare') {
       this.getCloudflareProvider().setModel(entry.apiModelId);
+      return;
+    }
+    if (providerId === 'cloudflare-workers-ai') {
+      this.getCloudflareWorkersAiProvider().setModel(entry.apiModelId);
     }
   }
 
@@ -302,7 +318,11 @@ export class ProviderRegistry {
     const model =
       meta.displayModelOverride ??
       status.model ??
-      (id === 'gemini' ? this.config.geminiModel : this.config.cloudflareModel);
+      (id === 'gemini'
+        ? this.config.geminiModel
+        : id === 'cloudflare-workers-ai'
+          ? this.config.cloudflareWorkersAiModel
+          : this.config.cloudflareModel);
 
     const matchedCatalogModel = id === 'mock' ? null : findCatalogModelByApiId(id, model);
     const activeModelId = matchedCatalogModel?.id ?? null;

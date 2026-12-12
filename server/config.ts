@@ -6,8 +6,10 @@ import type { BackendProviderId } from '../shared/companionApi.ts';
  */
 export const ALLOWED_GEMINI_MODELS = [
   'gemini-3.8-flash',
-  'gemma-4-26b-a4b-it',
+  'gemini-3.1-flash-lite',
   'gemini-3.5-flash-lite',
+  'gemma-4-26b-a4b-it',
+  'gemma-4-31b-it',
   'gemini-4-hydrogen',
   'gemini-4-neon',
   'gemini-4-carbon',
@@ -25,14 +27,22 @@ export type GeminiThinkingLevel = (typeof ALLOWED_GEMINI_THINKING_LEVELS)[number
 export const DEFAULT_GEMINI_THINKING_LEVEL: GeminiThinkingLevel = 'LOW';
 
 const MODELS_SUPPORTING_MINIMAL_THINKING = new Set<AllowedGeminiModel>([
+  'gemini-3.1-flash-lite',
   'gemini-3.5-flash-lite',
   'gemma-4-26b-a4b-it',
+  'gemma-4-31b-it',
+]);
+
+const GEMMA_4_MODELS = new Set<AllowedGeminiModel>([
+  'gemma-4-26b-a4b-it',
+  'gemma-4-31b-it',
 ]);
 
 export const DEFAULT_CLOUDFLARE_MODEL = 'google/gemini-3.8-flash';
+export const DEFAULT_CLOUDFLARE_WORKERS_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
 
 const SAFE_CLOUDFLARE_SEGMENT_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
-const SAFE_CLOUDFLARE_MODEL_PATTERN = /^[a-zA-Z0-9._:/-]{1,160}$/;
+const SAFE_CLOUDFLARE_MODEL_PATTERN = /^[a-zA-Z0-9@._:/-]{1,160}$/;
 
 const PLACEHOLDER_API_KEYS = new Set([
   '',
@@ -60,6 +70,8 @@ export interface ServerConfig {
   cloudflareGatewayId: string | null;
   cloudflareModel: string;
   cloudflareConfigError: string | null;
+  cloudflareWorkersAiModel: string;
+  cloudflareWorkersAiConfigError: string | null;
   allowRuntimeProviderSwitch: boolean;
   requestTimeoutMs: number;
 }
@@ -69,7 +81,10 @@ function normalizeProvider(raw: string | undefined): BackendProviderId {
   if (value === 'mock') {
     return 'mock';
   }
-  if (value === 'cloudflare') {
+  if (value === 'cloudflare-workers-ai' || value === 'workers-ai') {
+    return 'cloudflare-workers-ai';
+  }
+  if (value === 'cloudflare' || value === 'cloudflare-gateway' || value === 'cloudflare-ai-gateway') {
     return 'cloudflare';
   }
   return 'gemini';
@@ -83,12 +98,23 @@ function sanitizeSecret(raw: string | undefined): string | null {
   return trimmed;
 }
 
+function isSafeCloudflareModelId(model: string): boolean {
+  return (
+    SAFE_CLOUDFLARE_MODEL_PATTERN.test(model) &&
+    !model.includes('..') &&
+    !model.startsWith('/') &&
+    !model.endsWith('/')
+  );
+}
+
 function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
   accountId: string | null;
   apiToken: string | null;
   gatewayId: string | null;
   model: string;
   error: string | null;
+  workersAiModel: string;
+  workersAiError: string | null;
 } {
   const accountId = sanitizeSecret(env.CLOUDFLARE_ACCOUNT_ID);
   const apiToken = sanitizeSecret(env.CLOUDFLARE_API_TOKEN);
@@ -97,16 +123,27 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
   const rawModel = (env.CLOUDFLARE_MODEL ?? '').trim();
   const model = rawModel || DEFAULT_CLOUDFLARE_MODEL;
 
-  const errors: string[] = [];
+  const rawWorkersAiModel = (env.CLOUDFLARE_WORKERS_AI_MODEL ?? '').trim();
+  const workersAiModel = rawWorkersAiModel || DEFAULT_CLOUDFLARE_WORKERS_AI_MODEL;
+
+  const gatewayErrors: string[] = [];
+  const workersAiErrors: string[] = [];
 
   if (accountId && !SAFE_CLOUDFLARE_SEGMENT_PATTERN.test(accountId)) {
-    errors.push('CLOUDFLARE_ACCOUNT_ID contains unsupported characters.');
+    const accountErr = 'CLOUDFLARE_ACCOUNT_ID contains unsupported characters.';
+    gatewayErrors.push(accountErr);
+    workersAiErrors.push(accountErr);
   }
   if (gatewayId && !SAFE_CLOUDFLARE_SEGMENT_PATTERN.test(gatewayId)) {
-    errors.push('CLOUDFLARE_GATEWAY_ID contains unsupported characters.');
+    gatewayErrors.push('CLOUDFLARE_GATEWAY_ID contains unsupported characters.');
   }
-  if (!SAFE_CLOUDFLARE_MODEL_PATTERN.test(model)) {
-    errors.push(`Configured CLOUDFLARE_MODEL "${rawModel}" contains unsupported characters.`);
+  if (!isSafeCloudflareModelId(model)) {
+    gatewayErrors.push(`Configured CLOUDFLARE_MODEL "${rawModel}" contains unsupported characters.`);
+  }
+  if (!isSafeCloudflareModelId(workersAiModel)) {
+    workersAiErrors.push(
+      `Configured CLOUDFLARE_WORKERS_AI_MODEL "${rawWorkersAiModel}" contains unsupported characters.`,
+    );
   }
 
   return {
@@ -114,7 +151,9 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
     apiToken,
     gatewayId,
     model,
-    error: errors.length > 0 ? errors.join(' ') : null,
+    error: gatewayErrors.length > 0 ? gatewayErrors.join(' ') : null,
+    workersAiModel,
+    workersAiError: workersAiErrors.length > 0 ? workersAiErrors.join(' ') : null,
   };
 }
 
@@ -127,11 +166,24 @@ const GEMINI_MODEL_ALIASES: Record<string, AllowedGeminiModel> = {
   'gemini 3.8 flash': 'gemini-3.8-flash',
   'gemini-3.8-flash': 'gemini-3.8-flash',
   'google-gemini-3-8-flash': 'gemini-3.8-flash',
+  'gemini 3.1 flash-lite': 'gemini-3.1-flash-lite',
+  'gemini 3.1 flash lite': 'gemini-3.1-flash-lite',
+  'gemini-3.1-flash-lite': 'gemini-3.1-flash-lite',
+  'google-gemini-3-1-flash-lite': 'gemini-3.1-flash-lite',
+  'gemini 3.5 flash-lite': 'gemini-3.5-flash-lite',
+  'gemini 3.5 flash lite': 'gemini-3.5-flash-lite',
+  'gemini-3.5-flash-lite': 'gemini-3.5-flash-lite',
+  'google-gemini-3-5-flash-lite': 'gemini-3.5-flash-lite',
   gemma: 'gemma-4-26b-a4b-it',
   'gemma 4': 'gemma-4-26b-a4b-it',
   'gemma-4': 'gemma-4-26b-a4b-it',
+  'gemma 4 26b': 'gemma-4-26b-a4b-it',
   'gemma-4-26b-a4b-it': 'gemma-4-26b-a4b-it',
   'google-gemma-4-26b-a4b-it': 'gemma-4-26b-a4b-it',
+  'gemma 4 31b': 'gemma-4-31b-it',
+  'gemma 4 31b it': 'gemma-4-31b-it',
+  'gemma-4-31b-it': 'gemma-4-31b-it',
+  'google-gemma-4-31b-it': 'gemma-4-31b-it',
   'gemini lite': 'gemini-3.5-flash-lite',
   'gemini-lite': 'gemini-3.5-flash-lite',
   'flash lite': 'gemini-3.5-flash-lite',
@@ -182,8 +234,8 @@ export function resolveGeminiThinkingLevel(
   thinkingLevel: GeminiThinkingLevel;
   error: string | null;
 } {
-  const defaultForModel: GeminiThinkingLevel =
-    model === 'gemma-4-26b-a4b-it' ? 'MINIMAL' : DEFAULT_GEMINI_THINKING_LEVEL;
+  const isGemma4 = GEMMA_4_MODELS.has(model);
+  const defaultForModel: GeminiThinkingLevel = isGemma4 ? 'MINIMAL' : DEFAULT_GEMINI_THINKING_LEVEL;
   const trimmed = (raw ?? '').trim();
   if (!trimmed) {
     return { thinkingLevel: defaultForModel, error: null };
@@ -198,7 +250,7 @@ export function resolveGeminiThinkingLevel(
     };
   }
   const level = normalized as GeminiThinkingLevel;
-  if (model === 'gemma-4-26b-a4b-it' && level !== 'MINIMAL' && level !== 'HIGH') {
+  if (isGemma4 && level !== 'MINIMAL' && level !== 'HIGH') {
     return {
       thinkingLevel: 'MINIMAL',
       error: `GEMINI_THINKING_LEVEL "${level}" is not supported by ${model}. Use MINIMAL or HIGH.`,
@@ -245,6 +297,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     cloudflareGatewayId: cloudflare.gatewayId,
     cloudflareModel: cloudflare.model,
     cloudflareConfigError: cloudflare.error,
+    cloudflareWorkersAiModel: cloudflare.workersAiModel,
+    cloudflareWorkersAiConfigError: cloudflare.workersAiError,
     allowRuntimeProviderSwitch,
     requestTimeoutMs: 65_000,
   };

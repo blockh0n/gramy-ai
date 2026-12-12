@@ -646,9 +646,13 @@ onUnmounted(() => {
                         <span v-if="activeProviderDescriptor.thinkingLevel">
                           Thinking: {{ activeProviderDescriptor.thinkingLevel }}
                         </span>
+                        <span>{{ activeModelDescriptor.availabilityNote }}</span>
                       </div>
 
                       <div v-if="activeModelDescriptor.quota" class="model-detail-card__quota">
+                        <span class="model-detail-card__quota-label">
+                          Informational baseline · not live remaining quota
+                        </span>
                         <p>{{ activeModelDescriptor.quota.freeTierNote }}</p>
                         <p v-if="activeModelDescriptor.quota.observedLimitsNote">
                           {{ activeModelDescriptor.quota.observedLimitsNote }}
@@ -1152,6 +1156,14 @@ onUnmounted(() => {
     font-size: 0.7rem;
     line-height: 1.4;
     color: $color-text-secondary;
+
+    &-label {
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: $color-text-muted;
+    }
 
     p {
       margin: 0;

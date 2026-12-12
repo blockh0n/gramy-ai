@@ -51,7 +51,8 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
     apiModelId: 'gemini-3.8-flash',
     description: 'General-purpose fast Gemini model.',
     quota: {
-      freeTierNote: 'Free tier availability: Project-dependent limits.',
+      freeTierNote:
+        'Informational only: Free-tier availability and quotas depend on your Google AI Studio project billing tier.',
       isInformationalOnly: true,
     },
     capabilities: {
@@ -64,15 +65,59 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
     },
   },
   {
+    id: 'google-gemini-3-1-flash-lite',
+    providerId: 'gemini',
+    displayName: 'Gemini 3.1 Flash-Lite',
+    apiModelId: 'gemini-3.1-flash-lite',
+    description: 'Cost-efficient Gemini Lite model verified for structured conversational replies.',
+    quota: {
+      freeTierNote:
+        'Informational only: Low-cost / free-tier limits are enforced per Google AI Studio project.',
+      observedLimitsNote:
+        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels plus JSON schema output.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: true,
+      supportsJsonObjectMode: true,
+      thinkingStrategy: 'gemini-configured',
+      supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+      defaultThinkingLevel: 'LOW',
+    },
+  },
+  {
+    id: 'google-gemini-3-5-flash-lite',
+    providerId: 'gemini',
+    displayName: 'Gemini 3.5 Flash-Lite',
+    apiModelId: 'gemini-3.5-flash-lite',
+    description: 'High-speed lightweight Gemini model with low-latency JSON responses.',
+    quota: {
+      freeTierNote:
+        'Informational only: Low-cost / free-tier limits are enforced per Google AI Studio project.',
+      observedLimitsNote:
+        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels plus JSON schema output.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: true,
+      supportsJsonObjectMode: true,
+      thinkingStrategy: 'gemini-configured',
+      supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+      defaultThinkingLevel: 'LOW',
+    },
+  },
+  {
     id: 'google-gemma-4-26b-a4b-it',
     providerId: 'gemini',
     displayName: 'Gemma 4 26B A4B Instruct',
     apiModelId: 'gemma-4-26b-a4b-it',
     description: 'Open-weight instruction model suitable for conversational AI testing.',
     quota: {
-      freeTierNote: 'Free tier: Available through Google AI Studio.',
+      freeTierNote: 'Informational only: Available through Google AI Studio free tier.',
       observedLimitsNote:
-        'Observed limits (informational, not guaranteed): 14,400 requests/day · 30 requests/minute · 16,000 input tokens/minute.',
+        'Observed limits (informational, not guaranteed): 14,400 requests/day · 30 requests/minute · 16,000 input tokens/minute. Supports MINIMAL and HIGH thinking only.',
       isInformationalOnly: true,
     },
     capabilities: {
@@ -84,13 +129,82 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       defaultThinkingLevel: 'MINIMAL',
     },
   },
-  // --- Cloudflare AI ---
+  {
+    id: 'google-gemma-4-31b-it',
+    providerId: 'gemini',
+    displayName: 'Gemma 4 31B IT',
+    apiModelId: 'gemma-4-31b-it',
+    description: 'Larger open-weight Gemma 4 instruction model hosted via Google AI Studio.',
+    quota: {
+      freeTierNote: 'Informational only: Available through Google AI Studio; subject to model capacity.',
+      observedLimitsNote:
+        'Observed limits (informational, not guaranteed): Supports MINIMAL and HIGH thinking only (LOW/MEDIUM rejected); may have higher latency or transient 503 capacity spikes.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: true,
+      supportsJsonObjectMode: true,
+      thinkingStrategy: 'gemma-minimal',
+      supportedThinkingLevels: ['MINIMAL', 'HIGH'],
+      defaultThinkingLevel: 'MINIMAL',
+    },
+  },
+  // --- Cloudflare AI Gateway ---
   {
     id: 'cloudflare-gemini-3-8-flash',
     providerId: 'cloudflare',
     displayName: 'Gemini 3.8 Flash',
     apiModelId: 'google/gemini-3.8-flash',
     description: 'Gemini model routed through Cloudflare AI Gateway.',
+    quota: {
+      freeTierNote:
+        'Informational only: Requires Cloudflare AI Gateway routing and stored provider keys or Gateway Unified Billing credits.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      thinkingStrategy: 'none',
+      defaultThinkingLevel: null,
+    },
+  },
+  // --- Cloudflare Workers AI ---
+  {
+    id: 'workers-ai-glm-4-7-flash',
+    providerId: 'cloudflare-workers-ai',
+    displayName: 'GLM-4.7-Flash',
+    apiModelId: '@cf/zai-org/glm-4.7-flash',
+    description: 'Fast open-weight conversational model executed directly on Cloudflare Workers AI.',
+    quota: {
+      freeTierNote:
+        'Informational baseline: Cloudflare Workers AI free tier includes 10,000 Neurons/day; actual remaining quota is enforced upstream by Cloudflare.',
+      observedLimitsNote:
+        'Informational only (not guaranteed): Uses direct Workers AI execution with account credentials (no AI Gateway Unified Billing).',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      thinkingStrategy: 'none',
+      defaultThinkingLevel: null,
+    },
+  },
+  {
+    id: 'workers-ai-gemma-4-26b-a4b-it',
+    providerId: 'cloudflare-workers-ai',
+    displayName: 'Gemma 4 26B A4B Instruct',
+    apiModelId: '@cf/google/gemma-4-26b-a4b-it',
+    description: 'Open-weight Gemma 4 26B A4B Instruct executed directly on Cloudflare Workers AI.',
+    quota: {
+      freeTierNote:
+        'Informational baseline: Cloudflare Workers AI free tier includes 10,000 Neurons/day; actual remaining quota is enforced upstream by Cloudflare.',
+      observedLimitsNote:
+        'Informational only (not guaranteed): Uses direct Workers AI execution with account credentials (no AI Gateway Unified Billing).',
+      isInformationalOnly: true,
+    },
     capabilities: {
       supportsSystemInstruction: true,
       supportsStructuredJsonSchema: false,

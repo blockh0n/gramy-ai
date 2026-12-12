@@ -121,17 +121,21 @@ test('GET /api/providers and POST /api/providers/active switch between gemini, c
     assert.equal(listBody.activeProvider, 'gemini');
     assert.equal(listBody.startupProvider, 'gemini');
     assert.equal(listBody.runtimeSwitchingEnabled, true);
-    assert.equal(listBody.providers.length, 3);
+    assert.equal(listBody.providers.length, 4);
 
     const geminiEntry = listBody.providers.find((p) => p.id === 'gemini');
     const cfEntry = listBody.providers.find((p) => p.id === 'cloudflare');
+    const workersEntry = listBody.providers.find((p) => p.id === 'cloudflare-workers-ai');
     const mockEntry = listBody.providers.find((p) => p.id === 'mock');
     assert.equal(geminiEntry?.name, 'Google AI Studio');
     assert.equal(geminiEntry?.model, 'gemini-3.8-flash');
     assert.equal(geminiEntry?.ready, true);
-    assert.equal(cfEntry?.name, 'Cloudflare AI');
+    assert.equal(cfEntry?.name, 'Cloudflare AI Gateway');
     assert.equal(cfEntry?.model, 'google/gemini-3.8-flash');
     assert.equal(cfEntry?.ready, true);
+    assert.equal(workersEntry?.name, 'Cloudflare Workers AI');
+    assert.equal(workersEntry?.model, '@cf/zai-org/glm-4.7-flash');
+    assert.equal(workersEntry?.ready, true);
     assert.equal(mockEntry?.name, 'Mock Provider');
     assert.equal(mockEntry?.model, 'Mock');
     assert.equal(mockEntry?.ready, true);
