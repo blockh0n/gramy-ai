@@ -215,6 +215,8 @@ export interface AIProvider {
 export interface CoordinatedCharacterPayload {
   text: string;
   conversationId: string;
+  requestId?: string;
+  requestSeq?: number;
   channel: 'text' | 'voice';
   proposedMood?: CharacterMood;
   proposedIntensity?: number;

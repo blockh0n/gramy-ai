@@ -233,6 +233,7 @@ const hintText = computed(() => {
             <GramyCharacter
               :state="character.state"
               :mood="character.mood"
+              :personality-traits="character.personality.value.traits"
               :character-name="displayName"
               :reaction-variant="character.reactionVariant"
               :reaction-nonce="character.reactionNonce"
@@ -240,6 +241,7 @@ const hintText = computed(() => {
               :typing-progress="character.typingProgress"
               :is-dragging="character.isDragging"
               :avoid-pointer="character.avoidPointer"
+              :thinking-bubbles-visible="character.thinkingBubblesVisible"
               :drag-disabled="layout.isMobile.value && layout.sidebarOpen.value"
               :animation-intensity="character.animationIntensity"
               :idle-animations-enabled="character.idleAnimationsEnabled"

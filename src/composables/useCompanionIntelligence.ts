@@ -344,8 +344,11 @@ export function useCompanionIntelligence(
     lastValidationStatus.value = 'idle';
     lastValidationNotes.value = [];
 
-    // 2. Notify Character Engine that user spoke so Gramy reacts & enters thinking organically
-    character.beginConversationTurn(trimmed, originConversationId);
+    // 2. Notify Character Engine that user spoke so Gramy enters thinking synchronously with request tracking
+    character.beginConversationTurn(trimmed, originConversationId, {
+      requestId: reqId,
+      requestSeq: reqSeq,
+    });
 
     // 3. Build 4-layer context request from active conversation + read-only Character snapshot
     const provider = activeProvider.value;
@@ -523,6 +526,7 @@ export function useCompanionIntelligence(
         validated,
         originConversationId,
         activeConversationId: conversations.activeConversationId.value,
+        requestId: reqId,
         requestSeq: reqSeq,
         latestRequestSeq: effectiveLatestSeq,
         channel: params.channel,
@@ -540,6 +544,10 @@ export function useCompanionIntelligence(
       proposedEmotionalIntent.value = proposedLabel;
 
       if (!savedMessage) {
+        character.completeBackgroundTurn?.(originConversationId, {
+          requestId: reqId,
+          requestSeq: reqSeq,
+        });
         moodBeforeResponse.value = character.mood.value;
         coordinationDecision.value = 'skipped';
         finalMoodAfterEvaluation.value = character.mood.value;
@@ -548,6 +556,10 @@ export function useCompanionIntelligence(
         emittedCharacterEvents.value = [];
         coordinationNote.value = 'Originating conversation was deleted during generation';
       } else if (!coordinated.applyToCharacter) {
+        character.completeBackgroundTurn?.(originConversationId, {
+          requestId: reqId,
+          requestSeq: reqSeq,
+        });
         moodBeforeResponse.value = character.mood.value;
         coordinationDecision.value = 'skipped';
         finalMoodAfterEvaluation.value = character.mood.value;
@@ -616,7 +628,10 @@ export function useCompanionIntelligence(
           lastErrorText.value = null;
           lastErrorCode.value = 'CANCELLED';
         }
-        character.handleConversationInterrupted('cancelled', originConversationId);
+        character.handleConversationInterrupted('cancelled', originConversationId, {
+          requestId: reqId,
+          requestSeq: reqSeq,
+        });
         return;
       }
 
@@ -663,7 +678,10 @@ export function useCompanionIntelligence(
         status.value = 'error';
         generatingConversationId.value = null;
       }
-      character.handleConversationInterrupted('error', originConversationId);
+      character.handleConversationInterrupted('error', originConversationId, {
+        requestId: reqId,
+        requestSeq: reqSeq,
+      });
     } finally {
       activeControllers.delete(reqId);
       if (activeRequestByConversation.get(originConversationId) === reqId) {

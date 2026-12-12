@@ -9,6 +9,8 @@ import type {
   ReactionVariant,
   SpeakingSignal,
 } from '@/types/character';
+import type { PersonalityTraits } from '@/types/companion';
+import { GRAMY_DEFAULT_PERSONALITY } from '@/core/personalityEngine';
 
 interface CloudLobe {
   cx: number;
@@ -163,16 +165,16 @@ const STATE_PROFILES: Record<CharacterState, StateMotionProfile> = {
   },
   thinking: {
     scaleX: 0.982,
-    scaleY: 1.026,
-    offsetY: -4.0,
-    tiltDeg: -2.8,
-    speed: 1.18,
-    floatAmp: 4.2,
-    morphEnergy: 1.28,
+    scaleY: 1.028,
+    offsetY: -4.2,
+    tiltDeg: -3.6,
+    speed: 1.08,
+    floatAmp: 4.1,
+    morphEnergy: 1.24,
     lobeTopShift: -1.8,
     lobeBottomShift: 0,
-    eyeScale: 0.99,
-    eyeBiasY: 0.8,
+    eyeScale: 1.01,
+    eyeBiasY: -2.0,
     sleepEyes: 0,
   },
   speaking: {
@@ -533,23 +535,40 @@ const MOOD_PROFILES: Record<CharacterMood, MoodExpressionProfile> = {
 function composeStateAndMood(
   state: CharacterState,
   mood: CharacterMood,
+  traits: PersonalityTraits = GRAMY_DEFAULT_PERSONALITY.traits,
 ): ComposedProfile {
   const s = STATE_PROFILES[state];
   const m = MOOD_PROFILES[mood];
   const isSleeping = state === 'sleeping';
+  const isThinking = state === 'thinking';
 
   // While sleeping, sleep posture calmly dominates eyes & bounce while preserving subtle warmth
   const moodWeight = isSleeping ? 0.15 : 1;
+
+  // Personality-aware nuances during Thinking without changing conversational mood or lifecycle
+  const thinkingTiltOffset = isThinking
+    ? -(traits.curious - 0.65) * 3.8 + (traits.friendly - 0.7) * 1.4
+    : 0;
+  const thinkingSpeedMul = isThinking
+    ? clamp(1 + traits.playful * 0.14 - traits.calm * 0.18 + traits.curious * 0.06, 0.78, 1.22)
+    : 1;
+  const thinkingFloatMul = isThinking
+    ? clamp(1 + traits.playful * 0.16 - traits.calm * 0.12, 0.82, 1.24)
+    : 1;
+  const thinkingWobbleAmpAdd = isThinking
+    ? Math.max(0, traits.playful * 0.55 - traits.calm * 0.25)
+    : 0;
+  const thinkingEyeBiasX = isThinking ? 1.8 + traits.curious * 1.2 : 0;
 
   return {
     scaleX: s.scaleX * lerp(1, m.scaleX, moodWeight),
     scaleY: s.scaleY * lerp(1, m.scaleY, moodWeight),
     offsetY: s.offsetY + m.offsetY * moodWeight,
-    tiltDeg: s.tiltDeg + m.tiltDeg * moodWeight,
-    wobbleTiltAmp: isSleeping ? 0.5 : m.wobbleTiltAmp,
+    tiltDeg: s.tiltDeg + thinkingTiltOffset + m.tiltDeg * moodWeight,
+    wobbleTiltAmp: (isSleeping ? 0.5 : m.wobbleTiltAmp) + thinkingWobbleAmpAdd,
     wobbleTiltFreq: isSleeping ? 0.45 : m.wobbleTiltFreq,
-    speed: s.speed * lerp(1, m.speedMul, moodWeight),
-    floatAmp: s.floatAmp * lerp(1, m.floatMul, moodWeight),
+    speed: s.speed * thinkingSpeedMul * lerp(1, m.speedMul, moodWeight),
+    floatAmp: s.floatAmp * thinkingFloatMul * lerp(1, m.floatMul, moodWeight),
     morphEnergy: s.morphEnergy * lerp(1, m.morphMul, moodWeight),
     bounceAmp: isSleeping ? 0 : m.bounceAmp,
     bounceFreq: isSleeping ? 0 : m.bounceFreq,
@@ -561,7 +580,7 @@ function composeStateAndMood(
     rightEyeRy: m.rightEyeRy * s.eyeScale,
     leftEyeDy: m.leftEyeDy * moodWeight,
     rightEyeDy: m.rightEyeDy * moodWeight,
-    eyeBiasX: m.eyeBiasX * moodWeight,
+    eyeBiasX: m.eyeBiasX * moodWeight + thinkingEyeBiasX,
     eyeBiasY: s.eyeBiasY + m.eyeBiasY * moodWeight,
     happyEyes: isSleeping ? 0 : m.happyEyes,
     sleepEyes: s.sleepEyes,
@@ -699,6 +718,7 @@ export interface CharacterAnimationRefs {
 export interface CharacterAnimationParams {
   state: DeepReadonly<Ref<CharacterState>>;
   mood: DeepReadonly<Ref<CharacterMood>>;
+  personalityTraits?: DeepReadonly<Ref<PersonalityTraits>>;
   reactionVariant: DeepReadonly<Ref<ReactionVariant>>;
   reactionNonce: DeepReadonly<Ref<number>>;
   microSignal: DeepReadonly<Ref<MicroAnimationSignal>>;
@@ -725,6 +745,7 @@ export function useCharacterAnimation(params: CharacterAnimationParams): void {
   const {
     state,
     mood,
+    personalityTraits,
     reactionVariant,
     reactionNonce,
     microSignal,
@@ -752,7 +773,11 @@ export function useCharacterAnimation(params: CharacterAnimationParams): void {
   let bouncePhase = 0;
   let speakPhase = 0;
 
-  const liveProfile: ComposedProfile = composeStateAndMood(state.value, mood.value);
+  const liveProfile: ComposedProfile = composeStateAndMood(
+    state.value,
+    mood.value,
+    personalityTraits?.value ?? GRAMY_DEFAULT_PERSONALITY.traits,
+  );
 
   // Smooth speaking amplitude envelope (decoupled from voice UI for real TTS audio readiness)
   let smoothedSpeakAmp = 0;
@@ -937,7 +962,11 @@ export function useCharacterAnimation(params: CharacterAnimationParams): void {
   }
 
   function applyReducedMotionPose(): void {
-    const profile = composeStateAndMood(state.value, mood.value);
+    const profile = composeStateAndMood(
+      state.value,
+      mood.value,
+      personalityTraits?.value ?? GRAMY_DEFAULT_PERSONALITY.traits,
+    );
 
     if (!dragPhysics.isDragging) {
       dragPhysics.currentX = 0;
@@ -1044,9 +1073,10 @@ export function useCharacterAnimation(params: CharacterAnimationParams): void {
       moodEntryElapsed = 0;
     }
 
+    const activeTraits = personalityTraits?.value ?? GRAMY_DEFAULT_PERSONALITY.traits;
     const intensity = clamp(animationIntensity.value, 0.35, 1.8);
     const sensitivity = clamp(interactionSensitivity.value, 0.4, 1.8);
-    const targetProfile = composeStateAndMood(currentState, currentMood);
+    const targetProfile = composeStateAndMood(currentState, currentMood, activeTraits);
 
     // Smoothly blend all composed State + Mood profile parameters
     const profileBlend = 1 - Math.exp(-5.0 * dt);
@@ -1212,9 +1242,18 @@ export function useCharacterAnimation(params: CharacterAnimationParams): void {
     if (dragPhysics.isDragging && dragSpeedNorm > 0.14) {
       targetGazeX = clamp(dragVelX * 1.1, -0.9, 0.9);
       targetGazeY = clamp(dragVelY * 1.0, -0.85, 0.85);
-    } else if (isThinking || isListening) {
+    } else if (isThinking) {
+      // Subtle upward/slightly-aside pondering gaze modulated gently by personality traits
+      const curiousBias = (activeTraits.curious - activeTraits.calm * 0.4) * 0.12;
+      const ponderPace = 0.65 + activeTraits.playful * 0.22 - activeTraits.calm * 0.18;
+      const ponderDriftX =
+        0.34 + Math.sin(elapsedSec * ponderPace) * (0.14 + Math.max(0, curiousBias) * 0.35);
+      const ponderDriftY = -0.34 + Math.cos(elapsedSec * (ponderPace * 0.72)) * 0.08;
+      targetGazeX = targetGazeX * 0.2 + ponderDriftX * 0.8;
+      targetGazeY = targetGazeY * 0.2 + ponderDriftY * 0.8;
+    } else if (isListening) {
       const inputLookX = (typingProgress.value - 0.5) * 0.78;
-      const inputLookY = isThinking ? 0.6 : 0.32;
+      const inputLookY = 0.32;
       targetGazeX = targetGazeX * 0.3 + inputLookX * 0.7;
       targetGazeY = targetGazeY * 0.28 + inputLookY * 0.72;
     } else if (isSleeping) {

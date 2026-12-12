@@ -165,6 +165,8 @@ export interface CharacterControllerOptions {
   reactionDurationMs?: number;
   /** Duration to keep the speech bubble visible after typing completes */
   speechHoldDurationMs?: number;
+  /** Delay before visual thought bubbles appear after entering Thinking */
+  thinkingBubbleDelayMs?: number;
 }
 
 export const CHARACTER_STATUS_MAP: Record<CharacterState, CharacterStatusMeta> = {

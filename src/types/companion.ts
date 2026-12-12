@@ -62,6 +62,8 @@ export interface AutonomousTimingConfig {
 
 export type ActiveInteractionType = 'none' | 'hold' | 'pet' | 'drag';
 
+export type ConversationBehavioralContext = 'idle' | 'thinking' | 'responding';
+
 export type ConversationIntent =
   | 'greeting'
   | 'positive'
@@ -220,11 +222,13 @@ export type CharacterEvent =
   | { type: 'USER_DRAG_START' }
   | { type: 'USER_DRAG_END'; releaseVx?: number; releaseVy?: number; cancelled?: boolean }
   | { type: 'USER_MESSAGE'; text: string; channel?: 'text' | 'voice'; conversationId?: string }
-  | { type: 'ASSISTANT_THINKING'; conversationId?: string }
+  | { type: 'ASSISTANT_THINKING'; conversationId?: string; requestId?: string; requestSeq?: number }
   | {
       type: 'ASSISTANT_RESPONSE';
       text: string;
       conversationId?: string;
+      requestId?: string;
+      requestSeq?: number;
       mood?: CharacterMood;
       proposedIntensity?: number;
       intent?: ConversationIntent;
@@ -269,6 +273,8 @@ export interface BehaviorDecision {
 export interface CharacterDiagnostics {
   state: CharacterState;
   mood: CharacterMood;
+  conversationPhase?: ConversationBehavioralContext;
+  thinkingBubblesVisible?: boolean;
   lastEventType: string;
   lastEventDetail: string;
   lastEventAt: string;

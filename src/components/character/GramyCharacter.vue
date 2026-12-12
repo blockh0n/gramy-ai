@@ -9,6 +9,7 @@ import type {
   ReactionVariant,
   SpeakingSignal,
 } from '@/types/character';
+import type { PersonalityTraits } from '@/types/companion';
 import {
   STATIC_CLOUD_PATH,
   useCharacterAnimation,
@@ -18,6 +19,7 @@ import { useCharacterInteraction } from '@/composables/useCharacterInteraction';
 interface Props {
   state: DeepReadonly<Ref<CharacterState>> | CharacterState;
   mood: DeepReadonly<Ref<CharacterMood>> | CharacterMood;
+  personalityTraits?: DeepReadonly<Ref<PersonalityTraits>> | PersonalityTraits;
   characterName?: string;
   reactionVariant: DeepReadonly<Ref<ReactionVariant>> | ReactionVariant;
   reactionNonce: DeepReadonly<Ref<number>> | number;
@@ -25,6 +27,7 @@ interface Props {
   typingProgress: DeepReadonly<Ref<number>> | number;
   isDragging: DeepReadonly<Ref<boolean>> | boolean;
   avoidPointer?: DeepReadonly<Ref<boolean>> | boolean;
+  thinkingBubblesVisible?: DeepReadonly<Ref<boolean>> | boolean;
   animationIntensity: Ref<number>;
   idleAnimationsEnabled: Ref<boolean>;
   interactionSensitivity: Ref<number>;
@@ -39,6 +42,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   characterName: 'Gramy',
   avoidPointer: false,
+  thinkingBubblesVisible: false,
   dragDisabled: false,
 });
 
@@ -80,6 +84,19 @@ const isDraggingRef = computed<boolean>(() =>
 const avoidPointerRef = computed<boolean>(() =>
   typeof props.avoidPointer === 'boolean' ? props.avoidPointer : props.avoidPointer.value,
 );
+const thinkingBubblesVisibleRef = computed<boolean>(() =>
+  typeof props.thinkingBubblesVisible === 'boolean'
+    ? props.thinkingBubblesVisible
+    : props.thinkingBubblesVisible.value,
+);
+const personalityTraitsRef = computed<PersonalityTraits | undefined>(() => {
+  if (!props.personalityTraits) {
+    return undefined;
+  }
+  return 'value' in props.personalityTraits
+    ? props.personalityTraits.value
+    : props.personalityTraits;
+});
 const dragDisabledRef = computed<boolean>(() => Boolean(props.dragDisabled));
 
 const containerRef = ref<HTMLElement | null>(null);
@@ -104,6 +121,7 @@ const shadowRef = ref<HTMLDivElement | null>(null);
 useCharacterAnimation({
   state: stateRef,
   mood: moodRef,
+  personalityTraits: personalityTraitsRef,
   reactionVariant: reactionVariantRef,
   reactionNonce: reactionNonceRef,
   microSignal: props.microSignal,
@@ -194,6 +212,23 @@ const ariaLabel = computed(() => {
         class="gramy-ripple"
         aria-hidden="true"
       />
+
+      <!-- State effect: Abstract decorative thought bubbles while AI response is generating -->
+      <Transition name="fx-fade">
+        <div
+          v-if="thinkingBubblesVisibleRef && stateRef === 'thinking'"
+          class="gramy-thinking-bubbles"
+          aria-hidden="true"
+        >
+          <span class="gramy-thinking-bubble gramy-thinking-bubble--trail-1" />
+          <span class="gramy-thinking-bubble gramy-thinking-bubble--trail-2" />
+          <div class="gramy-thinking-bubble gramy-thinking-bubble--cloud">
+            <span class="gramy-thinking-dot gramy-thinking-dot--1" />
+            <span class="gramy-thinking-dot gramy-thinking-dot--2" />
+            <span class="gramy-thinking-dot gramy-thinking-dot--3" />
+          </div>
+        </div>
+      </Transition>
 
       <!-- State effect: Floating Z particles while sleeping -->
       <Transition name="fx-fade">
@@ -746,6 +781,80 @@ const ariaLabel = computed(() => {
 
   @include reduced-motion {
     animation: none;
+  }
+}
+
+.gramy-thinking-bubbles {
+  position: absolute;
+  top: 4%;
+  right: 2%;
+  width: 24%;
+  height: 22%;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.gramy-thinking-bubble {
+  position: absolute;
+  pointer-events: none;
+  @include liquid-glass($radius-pill);
+  background: linear-gradient(180deg, $glass-highlight 0%, $glass-bg-elevated 100%);
+
+  &--trail-1 {
+    left: 6%;
+    bottom: 6%;
+    width: 14%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    animation: gramy-thought-trail-pulse 2.2s $ease-in-out-sine infinite;
+  }
+
+  &--trail-2 {
+    left: 22%;
+    bottom: 24%;
+    width: 20%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    animation: gramy-thought-trail-pulse 2.2s $ease-in-out-sine infinite 0.35s;
+  }
+
+  &--cloud {
+    right: 0;
+    top: 4%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 40px;
+    height: 24px;
+    padding: 0 9px;
+    animation: gramy-thought-float 2.8s $ease-in-out-sine infinite;
+  }
+
+  @include reduced-motion {
+    animation: none;
+  }
+}
+
+.gramy-thinking-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background-color: $color-accent-text;
+  opacity: 0.72;
+  animation: gramy-thought-dot 1.35s $ease-in-out-sine infinite;
+
+  &--2 {
+    animation-delay: 0.2s;
+  }
+
+  &--3 {
+    animation-delay: 0.4s;
+  }
+
+  @include reduced-motion {
+    animation: none;
+    opacity: 0.65;
   }
 }
 

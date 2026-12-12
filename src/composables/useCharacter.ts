@@ -1,5 +1,6 @@
 import {
   computed,
+  getCurrentInstance,
   onMounted,
   onUnmounted,
   readonly,
@@ -32,6 +33,7 @@ import {
   type AutonomousTimingConfig,
   type CharacterDiagnostics,
   type CharacterEvent,
+  type ConversationBehavioralContext,
   type ConversationIntent,
   type InteractionOutcome,
   type PersonalityProfile,
@@ -62,6 +64,10 @@ import {
   EmotionalContinuityEngine,
   type ContextualMoodResolution,
 } from '@/core/emotionalContinuity';
+import {
+  evaluateInteractionPolicy,
+  type TurnInteractionCounters,
+} from '@/core/interactionArbitration';
 import { mapToCharacterConversationIntent } from '@/intelligence/responseCoordinator';
 import { useCharacterActivity } from './useCharacterActivity';
 
@@ -76,6 +82,7 @@ const FAST_TYPING_MIN_KEYS = 5;
 const RETURN_GREETING_MIN_AWAY_MS = 5000;
 const PET_EVENT_COOLDOWN_MS = 800;
 const POKE_EVENT_COOLDOWN_MS = 620;
+const DEFAULT_THINKING_BUBBLE_DELAY_MS = 150;
 const MAX_RELEASE_VELOCITY_PX_S = 620;
 const RELEASE_VELOCITY_CARRY = 0.22;
 
@@ -110,6 +117,8 @@ export interface CharacterController {
   avoidPointer: ComputedRef<boolean>;
   activeInteraction: DeepReadonly<Ref<ActiveInteractionType>>;
   currentAutonomousAction: DeepReadonly<Ref<AutonomousActionId | null>>;
+  thinkingBubblesVisible: DeepReadonly<Ref<boolean>>;
+  conversationPhase: ComputedRef<ConversationBehavioralContext>;
   pinnedState: DeepReadonly<Ref<CharacterState | null>>;
   pinnedMood: DeepReadonly<Ref<CharacterMood | null>>;
   animationIntensity: Ref<number>;
@@ -142,9 +151,21 @@ export interface CharacterController {
   // Companion Intelligence v1 coordination boundary (Character Engine stays authoritative)
   getEmotionalSnapshot: () => CharacterEmotionalSnapshot;
   setPersonalityProfile: (profileId: string) => void;
-  beginConversationTurn: (userText: string, conversationId: string) => void;
+  beginConversationTurn: (
+    userText: string,
+    conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ) => void;
   applyOrchestratedResponse: (payload: CoordinatedCharacterPayload) => CharacterCoordinationResult;
-  handleConversationInterrupted: (reason: 'error' | 'cancelled', conversationId: string) => void;
+  handleConversationInterrupted: (
+    reason: 'error' | 'cancelled',
+    conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ) => void;
+  completeBackgroundTurn: (
+    conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ) => void;
   // Voice lifecycle hooks (decoupled from voice UI, backed by CharacterEvent)
   enterVoiceListening: () => void;
   enterVoiceProcessing: () => void;
@@ -233,6 +254,10 @@ export function useCharacter(
   };
   const reactionDurationMs = options.reactionDurationMs ?? DEFAULT_REACTION_DURATION_MS;
   const speechHoldDurationMs = options.speechHoldDurationMs ?? DEFAULT_SPEECH_HOLD_DURATION_MS;
+  const thinkingBubbleDelayMs = Math.max(
+    0,
+    options.thinkingBubbleDelayMs ?? DEFAULT_THINKING_BUBBLE_DELAY_MS,
+  );
   const appSettings = options.settings;
   const conversations = options.conversations;
   const suppressSpeechBubble = options.suppressSpeechBubble;
@@ -266,6 +291,7 @@ export function useCharacter(
   const isDragging = ref(false);
   const activeInteraction = ref<ActiveInteractionType>('none');
   const currentAutonomousAction = ref<AutonomousActionId | null>(null);
+  const thinkingBubblesVisible = ref(false);
   const pinnedState = ref<CharacterState | null>(null);
   const pinnedMood = ref<CharacterMood | null>(null);
 
@@ -365,7 +391,8 @@ export function useCharacter(
   let currentSpeechConversationId: string | null = null;
   let isInputFocused = false;
   let isVoiceSessionActive = false;
-  let currentDraft = '';
+  let isVoiceThinking = false;
+  let isDragBoundaryTrackingActive = false;
   let previousDraftLength = 0;
   let consecutiveTaps = 0;
   let lastTapAt = 0;
@@ -375,6 +402,21 @@ export function useCharacter(
   let keystrokeTimestamps: number[] = [];
   let lastAssistantMoodResolution: ContextualMoodResolution | null = null;
   let lastAssistantEmittedEvents: string[] = [];
+  let turnInteractionCounters: TurnInteractionCounters = {
+    taps: 0,
+    pokes: 0,
+    pets: 0,
+  };
+
+  interface InFlightTurnRecord {
+    conversationId: string;
+    requestId?: string;
+    requestSeq?: number;
+    startedAt: number;
+  }
+
+  const inFlightTurnsByConversation = new Map<string, InFlightTurnRecord>();
+  const highestSeenSeqByConversation = new Map<string, number>();
 
   let reactionTimer: ReturnType<typeof setTimeout> | null = null;
   let petActiveClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -382,6 +424,7 @@ export function useCharacter(
   let replyDelayTimer: ReturnType<typeof setTimeout> | null = null;
   let speechDismissTimer: ReturnType<typeof setTimeout> | null = null;
   let typingPauseTimer: ReturnType<typeof setTimeout> | null = null;
+  let thinkingBubbleTimer: ReturnType<typeof setTimeout> | null = null;
   let autonomousScheduleTimer: ReturnType<typeof setTimeout> | null = null;
   let autonomousFinishTimer: ReturnType<typeof setTimeout> | null = null;
   let autonomousThoughtTimer: ReturnType<typeof setTimeout> | null = null;
@@ -414,6 +457,77 @@ export function useCharacter(
     autonomousScheduleTimer = clearTimer(autonomousScheduleTimer);
     autonomousFinishTimer = clearTimer(autonomousFinishTimer);
     autonomousThoughtTimer = clearTimer(autonomousThoughtTimer);
+  }
+
+  function resetTurnInteractionCounters(): void {
+    turnInteractionCounters = {
+      taps: 0,
+      pokes: 0,
+      pets: 0,
+    };
+  }
+
+  function getBehavioralContext(): ConversationBehavioralContext {
+    if (state.value === 'thinking' || isVoiceThinking) {
+      return 'thinking';
+    }
+    if (state.value === 'speaking') {
+      return 'responding';
+    }
+    return 'idle';
+  }
+
+  function syncThinkingVisuals(shouldThink: boolean, immediate = false): void {
+    thinkingBubbleTimer = clearTimer(thinkingBubbleTimer);
+    if (!shouldThink) {
+      thinkingBubblesVisible.value = false;
+      return;
+    }
+    if (immediate || thinkingBubbleDelayMs === 0) {
+      thinkingBubblesVisible.value = true;
+      return;
+    }
+    if (thinkingBubblesVisible.value) {
+      return;
+    }
+    thinkingBubbleTimer = setTimeout(() => {
+      thinkingBubbleTimer = null;
+      if (state.value === 'thinking') {
+        thinkingBubblesVisible.value = true;
+      }
+    }, thinkingBubbleDelayMs);
+  }
+
+  function isStaleRequest(
+    conversationId: string | undefined,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ): boolean {
+    if (!conversationId || !requestMeta) {
+      return false;
+    }
+    const activeTurn = inFlightTurnsByConversation.get(conversationId);
+    if (activeTurn) {
+      if (
+        requestMeta.requestId !== undefined &&
+        activeTurn.requestId !== undefined &&
+        requestMeta.requestId !== activeTurn.requestId
+      ) {
+        return true;
+      }
+      if (
+        requestMeta.requestSeq !== undefined &&
+        activeTurn.requestSeq !== undefined &&
+        requestMeta.requestSeq < activeTurn.requestSeq
+      ) {
+        return true;
+      }
+      return false;
+    }
+    const highestSeq = highestSeenSeqByConversation.get(conversationId) ?? 0;
+    if (requestMeta.requestSeq !== undefined && highestSeq > requestMeta.requestSeq) {
+      return true;
+    }
+    return false;
   }
 
   function recordDiagnosticEvent(event: CharacterEvent): void {
@@ -494,10 +608,24 @@ export function useCharacter(
       return;
     }
     if (state.value === next) {
+      if (next === 'thinking') {
+        syncThinkingVisuals(true, pinnedState.value === 'thinking');
+      }
       return;
     }
+    const prev = state.value;
     state.value = next;
     speakingSignal.active = next === 'speaking';
+
+    if (next === 'thinking') {
+      syncThinkingVisuals(true, pinnedState.value === 'thinking');
+    } else {
+      syncThinkingVisuals(false);
+    }
+
+    if ((prev === 'thinking' || prev === 'speaking') && next !== 'thinking' && next !== 'speaking') {
+      resetTurnInteractionCounters();
+    }
 
     if (
       next === 'thinking' ||
@@ -513,6 +641,33 @@ export function useCharacter(
     }
   }
 
+  function scheduleMoodDecay(targetMood: CharacterMood, delayMs: number): void {
+    moodDecayTimer = clearTimer(moodDecayTimer);
+    moodDecayTimer = setTimeout(() => {
+      moodDecayTimer = null;
+      if (pinnedMood.value !== null || mood.value !== targetMood) {
+        return;
+      }
+      // Pause mood decay during active conversational thinking or speaking so emotional continuity holds steady
+      if (state.value === 'thinking' || state.value === 'speaking') {
+        scheduleMoodDecay(targetMood, 1200);
+        return;
+      }
+      const ctx = continuityEngine.getContext();
+      if ((targetMood === 'annoyed' || targetMood === 'upset') && (ctx.negativeExperience >= 26 || ctx.comfort <= 50)) {
+        setMood('uncomfortable', 4800);
+        return;
+      }
+      if (targetMood === 'uncomfortable' && ctx.negativeExperience >= 22) {
+        // Stay slightly reserved a bit longer while continuity recovery brings negativeExperience down
+        setMood('uncomfortable', 3600);
+        return;
+      }
+      mood.value = 'neutral';
+      continuityEngine.syncCurrentMood('neutral');
+    }, delayMs);
+  }
+
   function setMood(next: CharacterMood, autoDecayMs?: number): void {
     if (pinnedMood.value !== null && next !== pinnedMood.value) {
       return;
@@ -524,24 +679,7 @@ export function useCharacter(
     // Contextual settle timer: negative moods step down gradually instead of snapping instantly
     if (autoDecayMs && next !== 'neutral') {
       const calmFactor = 1.15 - personality.value.traits.calm * 0.25;
-      moodDecayTimer = setTimeout(() => {
-        moodDecayTimer = null;
-        if (pinnedMood.value !== null || mood.value !== next) {
-          return;
-        }
-        const ctx = continuityEngine.getContext();
-        if ((next === 'annoyed' || next === 'upset') && (ctx.negativeExperience >= 26 || ctx.comfort <= 50)) {
-          setMood('uncomfortable', 4800);
-          return;
-        }
-        if (next === 'uncomfortable' && ctx.negativeExperience >= 22) {
-          // Stay slightly reserved a bit longer while continuity recovery brings negativeExperience down
-          setMood('uncomfortable', 3600);
-          return;
-        }
-        mood.value = 'neutral';
-        continuityEngine.syncCurrentMood('neutral');
-      }, Math.round(autoDecayMs * calmFactor));
+      scheduleMoodDecay(next, Math.round(autoDecayMs * calmFactor));
     }
   }
 
@@ -596,14 +734,15 @@ export function useCharacter(
     if (pinnedState.value !== null) {
       state.value = pinnedState.value;
       speakingSignal.active = state.value === 'speaking';
+      syncThinkingVisuals(state.value === 'thinking', true);
       return;
     }
     if (isVoiceSessionActive) {
-      setState('listening');
+      setState(isVoiceThinking ? 'thinking' : 'listening');
       return;
     }
     if (isInputFocused) {
-      setState(currentDraft.trim().length > 0 ? 'thinking' : 'listening');
+      setState('listening');
       return;
     }
     setState(activity.pointer.isActive ? 'watching' : 'idle');
@@ -676,7 +815,7 @@ export function useCharacter(
   }
 
   // Switching conversations keeps Mood, Personality, Tolerance, and Continuity completely intact;
-  // only dismiss any lingering speech bubble from the previously active conversation.
+  // it dismisses lingering speech bubbles from the prior chat and binds Thinking strictly to the active chat's turn.
   if (conversations) {
     watch(
       () => conversations.activeConversationId.value,
@@ -690,6 +829,17 @@ export function useCharacter(
           currentSpeech.value = null;
           currentSpeechConversationId = null;
           if (!isVoiceSessionActive && pinnedState.value === null && state.value === 'speaking') {
+            settleToPassiveState();
+          }
+        }
+
+        if (pinnedState.value === null && !isVoiceSessionActive) {
+          const nextInFlight = nextId ? inFlightTurnsByConversation.get(nextId) : undefined;
+          if (nextInFlight) {
+            resetTurnInteractionCounters();
+            setState('thinking');
+          } else if (state.value === 'thinking') {
+            syncThinkingVisuals(false);
             settleToPassiveState();
           }
         }
@@ -827,13 +977,19 @@ export function useCharacter(
 
     if (event.type === 'BOUNDARY_REACTION') {
       const { outcome } = event;
-      const isConversationProtected =
-        isVoiceSessionActive ||
-        state.value === 'speaking' ||
-        state.value === 'listening' ||
-        state.value === 'thinking';
+      const context = getBehavioralContext();
+      const boundaryPolicy = evaluateInteractionPolicy({
+        context,
+        eventType: 'BOUNDARY_REACTION',
+        currentMood: mood.value,
+        turnCounters: turnInteractionCounters,
+      });
 
-      if (isConversationProtected) {
+      if (
+        boundaryPolicy.tier === 'ignored' ||
+        isVoiceSessionActive ||
+        state.value === 'listening'
+      ) {
         return;
       }
 
@@ -944,6 +1100,7 @@ export function useCharacter(
       return;
     }
 
+    const behavioralContext = getBehavioralContext();
     const emotionalContext = continuityEngine.getContext();
     const energyScale = computePersonalityEnergy(personality.value.traits);
     const decision = selectContextualReaction(event, {
@@ -959,7 +1116,7 @@ export function useCharacter(
     if (decision && decision.priority <= BehaviorPriority.Autonomous && isProtectedState()) {
       return;
     }
-    if (decision && decision.priority >= BehaviorPriority.Interaction) {
+    if (decision && decision.priority >= BehaviorPriority.Interaction && behavioralContext === 'idle') {
       interruptAutonomousAction();
     }
 
@@ -967,6 +1124,21 @@ export function useCharacter(
       case 'USER_TAP': {
         hasInteracted.value = true;
         activity.resetInactivity();
+
+        if (behavioralContext !== 'idle') {
+          turnInteractionCounters.taps += 1;
+          const policy = evaluateInteractionPolicy({
+            context: behavioralContext,
+            eventType: 'USER_TAP',
+            currentMood: mood.value,
+            consecutiveTaps: turnInteractionCounters.taps,
+            turnCounters: turnInteractionCounters,
+          });
+          if (policy.tier === 'limited' && policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          return;
+        }
 
         const now = Date.now();
         if (now - lastTapAt <= CONSECUTIVE_TAP_WINDOW_MS) {
@@ -1009,11 +1181,6 @@ export function useCharacter(
           return;
         }
 
-        const wasSpeaking =
-          state.value === 'speaking' &&
-          currentSpeech.value !== null &&
-          currentSpeech.value.kind === 'speech';
-
         reactionTimer = clearTimer(reactionTimer);
         if (tapDecision?.reaction) {
           triggerVisualReaction(tapDecision.reaction);
@@ -1027,16 +1194,12 @@ export function useCharacter(
           });
         }
 
-        if (!isProtectedState() || wasSpeaking) {
+        if (!isProtectedState()) {
           setState('reacting');
           const dur = Math.round((tapDecision?.durationMs ?? reactionDurationMs) / energyScale);
           reactionTimer = setTimeout(() => {
             reactionTimer = null;
-            if (wasSpeaking && currentSpeech.value !== null) {
-              setState('speaking');
-            } else {
-              settleToPassiveState();
-            }
+            settleToPassiveState();
           }, clamp(dur, 720, 1150));
         }
         return;
@@ -1045,6 +1208,22 @@ export function useCharacter(
       case 'USER_DOUBLE_TAP': {
         hasInteracted.value = true;
         activity.resetInactivity();
+
+        if (behavioralContext !== 'idle') {
+          turnInteractionCounters.taps += 1;
+          const policy = evaluateInteractionPolicy({
+            context: behavioralContext,
+            eventType: 'USER_DOUBLE_TAP',
+            currentMood: mood.value,
+            consecutiveTaps: turnInteractionCounters.taps,
+            turnCounters: turnInteractionCounters,
+          });
+          if (policy.tier === 'limited' && policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          return;
+        }
+
         consecutiveTaps = 0;
 
         continuityEngine.recordInteraction({
@@ -1082,6 +1261,23 @@ export function useCharacter(
         hasInteracted.value = true;
         activity.resetInactivity();
         const isHolding = event.active !== false;
+
+        if (behavioralContext !== 'idle') {
+          const policy = evaluateInteractionPolicy({
+            context: behavioralContext,
+            eventType: 'USER_HOLD',
+            currentMood: mood.value,
+            turnCounters: turnInteractionCounters,
+            holdActive: isHolding,
+          });
+          if (policy.tier === 'limited' && policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          if (!isHolding && activeInteraction.value === 'hold') {
+            activeInteraction.value = 'none';
+          }
+          return;
+        }
 
         if (isHolding) {
           activeInteraction.value = 'hold';
@@ -1127,6 +1323,35 @@ export function useCharacter(
         hasInteracted.value = true;
         activity.resetInactivity();
 
+        if (behavioralContext !== 'idle') {
+          turnInteractionCounters.pets += 1;
+          const policy = evaluateInteractionPolicy({
+            context: behavioralContext,
+            eventType: 'USER_PET',
+            currentMood: mood.value,
+            turnCounters: turnInteractionCounters,
+            pettingRefused: boundaryController.isPettingRefused(now),
+          });
+          if (policy.tier === 'limited') {
+            if (policy.limitedMicro) {
+              emitMicroAnimation(policy.limitedMicro);
+            }
+            if (policy.allowPetIndicator) {
+              activeInteraction.value = 'pet';
+              petActiveClearTimer = clearTimer(petActiveClearTimer);
+              petActiveClearTimer = setTimeout(() => {
+                petActiveClearTimer = null;
+                if (activeInteraction.value === 'pet') {
+                  activeInteraction.value = 'none';
+                }
+              }, 950);
+            }
+          } else if (activeInteraction.value === 'pet') {
+            activeInteraction.value = 'none';
+          }
+          return;
+        }
+
         if (state.value === 'sleeping') {
           emitMicroAnimation('wake-stretch');
           setState('idle');
@@ -1158,6 +1383,20 @@ export function useCharacter(
         lastPokeAt = now;
         hasInteracted.value = true;
         activity.resetInactivity();
+
+        if (behavioralContext !== 'idle') {
+          turnInteractionCounters.pokes += 1;
+          const policy = evaluateInteractionPolicy({
+            context: behavioralContext,
+            eventType: 'USER_POKE',
+            currentMood: mood.value,
+            turnCounters: turnInteractionCounters,
+          });
+          if (policy.tier === 'limited' && policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          return;
+        }
 
         if (state.value === 'sleeping') {
           emitMicroAnimation('wake-stretch');
@@ -1197,13 +1436,29 @@ export function useCharacter(
       case 'USER_DRAG_START': {
         hasInteracted.value = true;
         isDragging.value = true;
-        activeInteraction.value = 'drag';
         dragPhysics.isDragging = true;
         dragPhysics.velocityX = 0;
         dragPhysics.velocityY = 0;
         activity.pauseSleepTimer();
         reactionTimer = clearTimer(reactionTimer);
 
+        const policy = evaluateInteractionPolicy({
+          context: behavioralContext,
+          eventType: 'USER_DRAG_START',
+          currentMood: mood.value,
+          turnCounters: turnInteractionCounters,
+        });
+
+        isDragBoundaryTrackingActive = policy.allowBoundaryTracking;
+
+        if (!policy.allowBoundaryTracking || !policy.allowStateChange) {
+          if (policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          return;
+        }
+
+        activeInteraction.value = 'drag';
         boundaryController.beginShakingWatch(dragPhysics.currentX, dragPhysics.currentY);
 
         if (pinnedState.value === null && state.value !== 'speaking') {
@@ -1251,6 +1506,28 @@ export function useCharacter(
         }
 
         activity.resumeSleepTimer();
+
+        const wasBoundaryTracked = isDragBoundaryTrackingActive;
+        isDragBoundaryTrackingActive = false;
+
+        const policy = evaluateInteractionPolicy({
+          context: behavioralContext,
+          eventType: 'USER_DRAG_END',
+          currentMood: mood.value,
+          turnCounters: turnInteractionCounters,
+        });
+
+        if (
+          !wasBoundaryTracked ||
+          !policy.allowBoundaryTracking ||
+          !policy.allowMoodChange ||
+          !policy.allowStateChange
+        ) {
+          if (policy.limitedMicro) {
+            emitMicroAnimation(policy.limitedMicro);
+          }
+          return;
+        }
 
         // Evaluate shaking severity first so aggressive handling NEVER triggers a joyful release mood
         const releaseOutcome = boundaryController.finalizeShakingSession(
@@ -1301,7 +1578,6 @@ export function useCharacter(
           return;
         }
         hasInteracted.value = true;
-        currentDraft = '';
         previousDraftLength = 0;
         keystrokeTimestamps = [];
         typingProgress.value = 0;
@@ -1399,24 +1675,38 @@ export function useCharacter(
         if (!isConversationActive(event.conversationId)) {
           return;
         }
+        if (
+          isStaleRequest(event.conversationId, {
+            requestId: event.requestId,
+            requestSeq: event.requestSeq,
+          })
+        ) {
+          return;
+        }
         if (pinnedState.value === null) {
           setState('thinking');
         }
-        if (decision?.mood) {
-          applyContextualMood({
-            candidateMood: decision.mood,
-            source: 'conversation',
-            baseDecayMs: decision.moodDecayMs ?? 5000,
-            conversationIntent: 'question',
-            emotionalTone: 'neutral',
-          });
-        }
+        // Thinking is an ongoing processing state, not a Mood; preserve existing conversational Mood.
         return;
       }
 
       case 'ASSISTANT_RESPONSE': {
         const channel = event.channel ?? (isVoiceSessionActive ? 'voice' : 'text');
         const targetConversationId = event.conversationId;
+
+        if (
+          isStaleRequest(targetConversationId, {
+            requestId: event.requestId,
+            requestSeq: event.requestSeq,
+          })
+        ) {
+          lastAssistantEmittedEvents = [];
+          return;
+        }
+
+        if (targetConversationId) {
+          inFlightTurnsByConversation.delete(targetConversationId);
+        }
 
         // Commit response strictly to its originating conversation unless orchestrator already saved it
         if (!event.skipHistoryAppend) {
@@ -1437,6 +1727,9 @@ export function useCharacter(
         if (!isConversationActive(targetConversationId)) {
           return;
         }
+
+        isVoiceThinking = false;
+        resetTurnInteractionCounters();
 
         const tone = event.emotionalTone ?? 'neutral';
         const impact = event.emotionalImpact ?? 0.32;
@@ -1526,6 +1819,8 @@ export function useCharacter(
       case 'VOICE_STARTED': {
         hasInteracted.value = true;
         isVoiceSessionActive = true;
+        isVoiceThinking = false;
+        syncThinkingVisuals(false);
         clearTransientTimers();
         currentSpeech.value = null;
         activity.pauseSleepTimer();
@@ -1539,6 +1834,8 @@ export function useCharacter(
 
       case 'VOICE_FINISHED': {
         isVoiceSessionActive = false;
+        isVoiceThinking = false;
+        syncThinkingVisuals(false);
         clearTransientTimers();
         if (currentSpeech.value?.source === 'voice') {
           currentSpeech.value = null;
@@ -1582,6 +1879,16 @@ export function useCharacter(
         if (pinnedState.value !== null || isVoiceSessionActive || isDragging.value) {
           return;
         }
+        const returnPolicy = evaluateInteractionPolicy({
+          context: behavioralContext,
+          eventType: 'USER_RETURNED',
+          currentMood: mood.value,
+          turnCounters: turnInteractionCounters,
+        });
+        if (returnPolicy.tier === 'ignored') {
+          return;
+        }
+
         activity.resetInactivity();
         continuityEngine.recordInteraction({
           type: 'return',
@@ -1614,6 +1921,7 @@ export function useCharacter(
         if (
           !isAutoMoodAllowed() ||
           isProtectedState() ||
+          behavioralContext !== 'idle' ||
           state.value === 'sleeping' ||
           state.value === 'reacting' ||
           activeInteraction.value !== 'none' ||
@@ -1784,7 +2092,9 @@ export function useCharacter(
     dragPhysics.targetX = offsetX;
     dragPhysics.targetY = offsetY;
 
-    boundaryController.recordDragSample(offsetX, offsetY, speed, mood.value);
+    if (isDragBoundaryTrackingActive && getBehavioralContext() === 'idle') {
+      boundaryController.recordDragSample(offsetX, offsetY, speed, mood.value);
+    }
   }
 
   function handleDragEnd(releaseVx: number, releaseVy: number, cancelled = false): void {
@@ -1808,15 +2118,15 @@ export function useCharacter(
     if (state.value === 'sleeping') {
       dispatchEvent({ type: 'USER_RETURNED', awayDurationMs: timing.sleepTimeoutMs });
     }
-    if (state.value !== 'speaking' && state.value !== 'reacting') {
-      setState(currentDraft.trim().length > 0 ? 'thinking' : 'listening');
+    // Draft input focus enters 'listening', never 'thinking', and never overrides active Thinking/Speaking
+    if (state.value !== 'thinking' && state.value !== 'speaking' && state.value !== 'reacting') {
+      setState('listening');
     }
   }
 
   function handleInputTyping(draft: string): void {
     const prevLen = previousDraftLength;
     previousDraftLength = draft.length;
-    currentDraft = draft;
     hasInteracted.value = true;
     activity.resetInactivity();
 
@@ -1827,20 +2137,25 @@ export function useCharacter(
       return;
     }
 
+    // Do not interrupt active Thinking or overwrite its state/mood while an AI request is in flight
+    if (state.value === 'thinking') {
+      return;
+    }
+
     if (currentSpeech.value !== null && draft.length > 0) {
       speechDismissTimer = clearTimer(speechDismissTimer);
       currentSpeech.value = null;
       if (state.value === 'speaking') {
-        setState('thinking');
+        setState('listening');
       }
     }
 
     if (draft.trim().length === 0) {
       keystrokeTimestamps = [];
-      if (prevLen >= 3 && state.value !== 'reacting') {
+      if (prevLen >= 3 && state.value !== 'reacting' && state.value !== 'speaking') {
         setState(isInputFocused ? 'listening' : 'idle');
         applyAutoMood('confused', 2800);
-      } else if (state.value !== 'reacting') {
+      } else if (state.value !== 'reacting' && state.value !== 'speaking') {
         setState(isInputFocused ? 'listening' : 'idle');
       }
       return;
@@ -1853,8 +2168,9 @@ export function useCharacter(
     const lastChar = draft.slice(-1);
     const addedChars = draft.length > prevLen;
 
-    if (state.value !== 'reacting') {
-      setState('thinking');
+    if (state.value !== 'reacting' && state.value !== 'speaking') {
+      // Typing in the input box keeps Gramy attentively 'listening' (thinking is strictly reserved for real AI generation)
+      setState('listening');
 
       if (addedChars && lastChar === '?') {
         applyAutoMood('surprised', 2600);
@@ -1867,8 +2183,8 @@ export function useCharacter(
 
     typingPauseTimer = setTimeout(() => {
       typingPauseTimer = null;
-      if (pinnedState.value === null && state.value === 'thinking') {
-        setState(isInputFocused ? 'listening' : activity.pointer.isActive ? 'watching' : 'idle');
+      if (pinnedState.value === null && state.value === 'listening' && !isInputFocused) {
+        setState(activity.pointer.isActive ? 'watching' : 'idle');
       }
     }, TYPING_PAUSE_TIMEOUT_MS);
   }
@@ -1880,7 +2196,7 @@ export function useCharacter(
       pinnedState.value === null &&
       !isVoiceSessionActive &&
       replyDelayTimer === null &&
-      (state.value === 'thinking' || state.value === 'listening')
+      state.value === 'listening'
     ) {
       setState(activity.pointer.isActive ? 'watching' : 'idle');
     }
@@ -1941,12 +2257,15 @@ export function useCharacter(
   }
 
   /**
-   * Initiates the non-blocking reaction -> thinking animation lifecycle when Companion Intelligence
-   * starts processing a user message in the active conversation.
+   * Transitions Gramy synchronously into the Thinking state when Companion Intelligence begins
+   * generating a real response, binding the lifecycle to conversationId & request identifiers.
    */
-  function beginConversationTurn(userText: string, conversationId: string): void {
+  function beginConversationTurn(
+    userText: string,
+    conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ): void {
     hasInteracted.value = true;
-    currentDraft = '';
     previousDraftLength = 0;
     keystrokeTimestamps = [];
     typingProgress.value = 0;
@@ -1956,6 +2275,21 @@ export function useCharacter(
     clearTransientTimers();
     currentSpeech.value = null;
     currentSpeechConversationId = null;
+    resetTurnInteractionCounters();
+
+    if (requestMeta?.requestSeq !== undefined) {
+      const prevHighest = highestSeenSeqByConversation.get(conversationId) ?? 0;
+      if (requestMeta.requestSeq > prevHighest) {
+        highestSeenSeqByConversation.set(conversationId, requestMeta.requestSeq);
+      }
+    }
+
+    inFlightTurnsByConversation.set(conversationId, {
+      conversationId,
+      requestId: requestMeta?.requestId,
+      requestSeq: requestMeta?.requestSeq,
+      startedAt: Date.now(),
+    });
 
     recordDiagnosticEvent({
       type: 'USER_MESSAGE',
@@ -1964,20 +2298,17 @@ export function useCharacter(
       conversationId,
     });
 
-    if (pinnedState.value !== null) {
+    if (pinnedState.value !== null || !isConversationActive(conversationId)) {
       return;
     }
 
     emitMicroAnimation('look-at-user');
-    setState('reacting');
-
-    const reactBeatMs = activity.prefersReducedMotion.value ? 90 : 220;
-    reactionTimer = setTimeout(() => {
-      reactionTimer = null;
-      if (isConversationActive(conversationId) && pinnedState.value === null) {
-        dispatchEvent({ type: 'ASSISTANT_THINKING', conversationId });
-      }
-    }, reactBeatMs);
+    dispatchEvent({
+      type: 'ASSISTANT_THINKING',
+      conversationId,
+      requestId: requestMeta?.requestId,
+      requestSeq: requestMeta?.requestSeq,
+    });
   }
 
   /**
@@ -1988,6 +2319,26 @@ export function useCharacter(
     payload: CoordinatedCharacterPayload,
   ): CharacterCoordinationResult {
     const moodBefore = mood.value;
+
+    if (
+      isStaleRequest(payload.conversationId, {
+        requestId: payload.requestId,
+        requestSeq: payload.requestSeq,
+      })
+    ) {
+      return {
+        moodBefore,
+        proposedMood: payload.proposedMood ?? null,
+        proposedIntensity: payload.proposedIntensity ?? null,
+        decision: 'ignored',
+        finalMood: mood.value,
+        finalState: state.value,
+        triggeredEvent: 'IGNORED_STALE',
+        emittedEvents: [],
+        note: 'Ignored stale response from superseded request',
+      };
+    }
+
     const mappedIntent = mapToCharacterConversationIntent(
       payload.conversationalIntent,
       payload.emotionalTone,
@@ -2001,6 +2352,8 @@ export function useCharacter(
       type: 'ASSISTANT_RESPONSE',
       text: payload.text,
       conversationId: payload.conversationId,
+      requestId: payload.requestId,
+      requestSeq: payload.requestSeq,
       mood: payload.proposedMood,
       proposedIntensity: payload.proposedIntensity,
       intent: mappedIntent,
@@ -2066,11 +2419,22 @@ export function useCharacter(
   function handleConversationInterrupted(
     reason: 'error' | 'cancelled',
     conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
   ): void {
+    if (isStaleRequest(conversationId, requestMeta)) {
+      return;
+    }
+
+    inFlightTurnsByConversation.delete(conversationId);
+    isVoiceThinking = false;
+    resetTurnInteractionCounters();
+
     if (!isConversationActive(conversationId)) {
       return;
     }
+
     reactionTimer = clearTimer(reactionTimer);
+    syncThinkingVisuals(false);
     if (pinnedState.value === null && (state.value === 'thinking' || state.value === 'reacting')) {
       settleToPassiveState();
     }
@@ -2082,6 +2446,28 @@ export function useCharacter(
     lastEventType.value = reason === 'error' ? 'AI_ERROR' : 'AI_CANCELLED';
     lastEventDetail.value = reason === 'error' ? 'awaiting retry' : 'generation cancelled';
     lastEventAt.value = formatEventTime();
+  }
+
+  /**
+   * Clears in-flight thinking tracking when a request completes for a background or deleted chat.
+   */
+  function completeBackgroundTurn(
+    conversationId: string,
+    requestMeta?: { requestId?: string; requestSeq?: number },
+  ): void {
+    if (isStaleRequest(conversationId, requestMeta)) {
+      return;
+    }
+    inFlightTurnsByConversation.delete(conversationId);
+    if (
+      isConversationActive(conversationId) &&
+      !isVoiceThinking &&
+      pinnedState.value === null &&
+      state.value === 'thinking'
+    ) {
+      syncThinkingVisuals(false);
+      settleToPassiveState();
+    }
   }
 
   function handleSpeechTypingComplete(speechId: number): void {
@@ -2121,11 +2507,15 @@ export function useCharacter(
 
   // --- Voice Demo lifecycle hooks (routed through CharacterEvent) ---
   function enterVoiceListening(): void {
+    isVoiceThinking = false;
+    syncThinkingVisuals(false);
     dispatchEvent({ type: 'VOICE_STARTED' });
   }
 
   function enterVoiceProcessing(): void {
     isVoiceSessionActive = true;
+    isVoiceThinking = true;
+    resetTurnInteractionCounters();
     clearTransientTimers();
     dispatchEvent({ type: 'ASSISTANT_THINKING' });
   }
@@ -2143,6 +2533,8 @@ export function useCharacter(
     },
   ): number {
     isVoiceSessionActive = true;
+    isVoiceThinking = false;
+    syncThinkingVisuals(false);
     clearTransientTimers();
 
     const originConversationId = meta?.conversationId ?? conversations?.ensureActiveConversationId();
@@ -2167,15 +2559,19 @@ export function useCharacter(
   }
 
   function stopSpeaking(): void {
+    isVoiceThinking = false;
+    syncThinkingVisuals(false);
     clearTransientTimers();
     currentSpeech.value = null;
     speakingSignal.active = false;
-    if (pinnedState.value === null && state.value === 'speaking') {
+    if (pinnedState.value === null && (state.value === 'speaking' || state.value === 'thinking')) {
       setState(isVoiceSessionActive ? 'listening' : 'idle');
     }
   }
 
   function exitVoiceMode(): void {
+    isVoiceThinking = false;
+    syncThinkingVisuals(false);
     dispatchEvent({ type: 'VOICE_FINISHED' });
   }
 
@@ -2189,6 +2585,7 @@ export function useCharacter(
     pinnedState.value = next;
 
     if (next === null) {
+      syncThinkingVisuals(false);
       if (currentSpeech.value?.kind === 'thought') {
         currentSpeech.value = null;
       }
@@ -2201,6 +2598,7 @@ export function useCharacter(
     activity.pauseSleepTimer();
     state.value = next;
     speakingSignal.active = next === 'speaking';
+    syncThinkingVisuals(next === 'thinking', true);
 
     if (next === 'reacting') {
       triggerVisualReaction('joyful-hop');
@@ -2416,6 +2814,13 @@ export function useCharacter(
 
   function resetToDefault(): void {
     clearTransientTimers();
+    clearInFlightReplyTimers();
+    inFlightTurnsByConversation.clear();
+    highestSeenSeqByConversation.clear();
+    isVoiceThinking = false;
+    isDragBoundaryTrackingActive = false;
+    resetTurnInteractionCounters();
+    syncThinkingVisuals(false);
     interruptAutonomousAction();
     boundaryController.resetTolerance();
     continuityEngine.resetContext();
@@ -2423,6 +2828,7 @@ export function useCharacter(
     pinnedState.value = null;
     pinnedMood.value = null;
     currentSpeech.value = null;
+    currentSpeechConversationId = null;
     speakingSignal.active = false;
     activeInteraction.value = 'none';
     consecutiveTaps = 0;
@@ -2438,6 +2844,15 @@ export function useCharacter(
 
   const statusMeta = computed<CharacterStatusMeta>(() => CHARACTER_STATUS_MAP[state.value]);
   const moodMeta = computed<CharacterMoodMeta>(() => CHARACTER_MOOD_MAP[mood.value]);
+  const conversationPhase = computed<ConversationBehavioralContext>(() => {
+    if (state.value === 'thinking' || isVoiceThinking) {
+      return 'thinking';
+    }
+    if (state.value === 'speaking') {
+      return 'responding';
+    }
+    return 'idle';
+  });
   const avoidPointer = computed<boolean>(() => {
     void boundaryTick.value;
     void continuityTick.value;
@@ -2453,6 +2868,8 @@ export function useCharacter(
     return {
       state: state.value,
       mood: mood.value,
+      conversationPhase: conversationPhase.value,
+      thinkingBubblesVisible: thinkingBubblesVisible.value,
       lastEventType: lastEventType.value,
       lastEventDetail: lastEventDetail.value,
       lastEventAt: lastEventAt.value,
@@ -2466,19 +2883,22 @@ export function useCharacter(
     };
   });
 
-  onMounted(() => {
-    scheduleNextAutonomousBehavior();
-    scheduleNextAutonomousThought();
-  });
+  if (getCurrentInstance()) {
+    onMounted(() => {
+      scheduleNextAutonomousBehavior();
+      scheduleNextAutonomousThought();
+    });
 
-  onUnmounted(() => {
-    clearTransientTimers();
-    clearInFlightReplyTimers();
-    clearAutonomousTimers();
-    boundaryController.dispose();
-    continuityEngine.dispose();
-    moodDecayTimer = clearTimer(moodDecayTimer);
-  });
+    onUnmounted(() => {
+      clearTransientTimers();
+      clearInFlightReplyTimers();
+      clearAutonomousTimers();
+      syncThinkingVisuals(false);
+      boundaryController.dispose();
+      continuityEngine.dispose();
+      moodDecayTimer = clearTimer(moodDecayTimer);
+    });
+  }
 
   return {
     state: readonly(state),
@@ -2497,6 +2917,8 @@ export function useCharacter(
     avoidPointer,
     activeInteraction: readonly(activeInteraction),
     currentAutonomousAction: readonly(currentAutonomousAction),
+    thinkingBubblesVisible: readonly(thinkingBubblesVisible),
+    conversationPhase,
     pinnedState: readonly(pinnedState),
     pinnedMood: readonly(pinnedMood),
     animationIntensity,
@@ -2529,6 +2951,7 @@ export function useCharacter(
     beginConversationTurn,
     applyOrchestratedResponse,
     handleConversationInterrupted,
+    completeBackgroundTurn,
     enterVoiceListening,
     enterVoiceProcessing,
     startVoiceSpeaking,

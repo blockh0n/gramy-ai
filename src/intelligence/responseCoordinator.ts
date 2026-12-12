@@ -111,6 +111,7 @@ export interface CoordinateResponseParams {
   validated: ValidatedCompanionAIResponse;
   originConversationId: string;
   activeConversationId: string | null;
+  requestId?: string;
   requestSeq: number;
   latestRequestSeq: number;
   channel: 'text' | 'voice';
@@ -129,6 +130,7 @@ export function buildCoordinatedPayload(
     validated,
     originConversationId,
     activeConversationId,
+    requestId,
     requestSeq,
     latestRequestSeq,
     channel,
@@ -169,6 +171,8 @@ export function buildCoordinatedPayload(
   return {
     text: validated.message,
     conversationId: originConversationId,
+    requestId,
+    requestSeq,
     channel,
     proposedMood,
     proposedIntensity: rawIntensity,
