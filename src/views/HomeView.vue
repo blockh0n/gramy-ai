@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import { useAppLayout } from '@/composables/useAppLayout';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useConversations } from '@/composables/useConversations';
-import { useSidebarState } from '@/composables/useSidebarState';
 import { provideWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
@@ -56,12 +55,6 @@ const isActiveConversationGenerating = computed(
 );
 
 const voice = useVoiceDemo(character, settings, conversations);
-const sidebarState = useSidebarState({ conversations, router });
-
-function openSettingsRoute(): void {
-  layout.openSidebar();
-  void sidebarState.openSettings();
-}
 
 provideWorkspaceContext({
   layout,
@@ -225,36 +218,6 @@ const hintText = computed(() => {
               :mood="character.moodMeta.value"
             />
           </div>
-        </div>
-
-        <div class="home-header__actions">
-          <button
-            type="button"
-            class="header-icon-btn"
-            :class="{
-              'header-icon-btn--active': layout.sidebarOpen.value && sidebarState.isSettingsRoute.value,
-            }"
-            aria-label="Open settings"
-            title="Settings"
-            @click="openSettingsRoute"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.85"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
-              />
-            </svg>
-          </button>
         </div>
       </header>
 
@@ -435,13 +398,6 @@ const hintText = computed(() => {
       align-items: flex-start;
       gap: 2px;
     }
-  }
-
-  &__actions {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
 }
 

@@ -184,23 +184,28 @@ test('Responsive Stage 1 layout state remains independent across all Stage 3 rou
   }
 });
 
-test('Router views preserve Secondary/Surface nested RouterView boundaries and main.ts registration', () => {
+test('Router views preserve persistent Secondary/Surface layered RouterView boundaries and main.ts registration', () => {
   const mainTs = readProjectFile('src/main.ts');
   const settingsRouteView = readProjectFile('src/views/sidebar/SidebarSettingsRouteView.vue');
   const settingsSurfaceView = readProjectFile(
     'src/views/sidebar/SidebarSettingsSurfaceRouteView.vue',
   );
+  const surfaceLayer = readProjectFile('src/components/sidebar/SidebarSurfaceLayer.vue');
   const convRouteView = readProjectFile('src/views/sidebar/SidebarConversationRouteView.vue');
 
   assert.match(mainTs, /\.use\(router\)/);
 
-  // SidebarSettingsRouteView hosts a nested RouterView for Surface over Secondary
-  assert.match(settingsRouteView, /<RouterView/);
-  assert.match(settingsRouteView, /surface-slide/);
-  assert.match(settingsRouteView, /@include reduced-motion/);
+  // SidebarSurfaceLayer hosts the depth-1 RouterView for Surface over Secondary
+  assert.match(surfaceLayer, /provide\(viewDepthKey,\s*1\)/);
+  assert.match(surfaceLayer, /<RouterView/);
+  assert.match(surfaceLayer, /layer-slide/);
+  assert.match(surfaceLayer, /layer-swap/);
+  assert.match(surfaceLayer, /@include reduced-motion/);
+  assert.match(surfaceLayer, /position:\s*absolute;/);
+  assert.match(surfaceLayer, /z-index:\s*3;/);
 
-  // Surface sits inside the Secondary container (position: absolute), never viewport-fixed
-  assert.match(settingsSurfaceView, /position:\s*absolute;/);
+  // SidebarSettingsRouteView serves as the persistent Settings Hub without duplicating Surface RouterView
+  assert.doesNotMatch(settingsRouteView, /<RouterView/);
   assert.doesNotMatch(settingsSurfaceView, /position:\s*fixed;/);
 
   // Routes use lazy SFC imports from @/views/sidebar/

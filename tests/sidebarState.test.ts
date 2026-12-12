@@ -142,8 +142,9 @@ test('syncAfterConversationDeleted navigates cleanly after deleting active vs in
   assert.equal(router.currentRoute.value.name, ROUTE_NAMES.navigation);
 });
 
-test('Stage 3 Sidebar components enforce route-driven Menu/Content/Profile and keep Primary persistent', () => {
+test('Layered Sidebar enforces persistent Navigation, Secondary, and Surface containers without redundant Home settings button', () => {
   const workspace = readProjectFile('src/components/sidebar/SidebarWorkspace.vue');
+  const surfaceLayer = readProjectFile('src/components/sidebar/SidebarSurfaceLayer.vue');
   const appMenu = readProjectFile('src/components/sidebar/SidebarApplicationMenu.vue');
   const navContent = readProjectFile('src/components/sidebar/SidebarNavigationContent.vue');
   const userProfile = readProjectFile('src/components/sidebar/SidebarUserProfile.vue');
@@ -152,7 +153,7 @@ test('Stage 3 Sidebar components enforce route-driven Menu/Content/Profile and k
   const homeView = readProjectFile('src/views/HomeView.vue');
   const appRoot = readProjectFile('src/App.vue');
 
-  // Root App + HomeView keep AppLayout & PrimaryRegion permanently mounted (no root RouterView, no legacy SettingsModal/CharacterPlayground)
+  // Root App + HomeView keep AppLayout & PrimaryRegion permanently mounted and omit redundant Home Settings button
   assert.doesNotMatch(appRoot, /<RouterView/);
   assert.match(homeView, /<AppLayout/);
   assert.doesNotMatch(homeView, /<RouterView/);
@@ -160,15 +161,23 @@ test('Stage 3 Sidebar components enforce route-driven Menu/Content/Profile and k
   assert.doesNotMatch(homeView, /CharacterPlayground/);
   assert.doesNotMatch(homeView, /isSettingsOpen/);
   assert.doesNotMatch(homeView, /openSettingsModal/);
+  assert.doesNotMatch(homeView, /openSettingsRoute/);
+  assert.doesNotMatch(homeView, /aria-label="Open settings"/);
   assert.match(homeView, /provideWorkspaceContext/);
   assert.match(homeView, /setConversationValidator/);
 
-  // SidebarWorkspace renders RouterView inside SidebarNavigationContent and derives chrome from route meta
-  assert.match(workspace, /<SidebarApplicationMenu[\s\S]*?v-if="sidebarState\.showSidebarChrome\.value"/);
-  assert.match(workspace, /<SidebarNavigationContent>[\s\S]*?<RouterView/);
-  assert.match(workspace, /<SidebarUserProfile[\s\S]*?v-if="sidebarState\.showSidebarChrome\.value"/);
+  // SidebarWorkspace renders persistent NavigationLayer (Header, NavContent, Footer never conditionally unmounted),
+  // persistent SecondaryLayer (no mode="out-in"), and persistent SurfaceLayer.
+  assert.match(workspace, /class="navigation-layer"/);
+  assert.match(workspace, /class="secondary-layer"/);
+  assert.match(workspace, /<SidebarSurfaceLayer\s*\/>/);
+  assert.doesNotMatch(workspace, /v-if="sidebarState\.showSidebarChrome\.value"/);
+  assert.doesNotMatch(workspace, /mode="out-in"/);
+  assert.match(workspace, /<SidebarNavigationRouteView\s*\/>/);
   assert.match(workspace, /resolveSecondaryTransitionKey/);
   assert.doesNotMatch(workspace, /position:\s*fixed/);
+  assert.match(surfaceLayer, /class="surface-layer"/);
+  assert.doesNotMatch(surfaceLayer, /mode="out-in"/);
 
   // Application Menu + User Profile dispatch navigation actions
   assert.match(appMenu, /open-settings/);

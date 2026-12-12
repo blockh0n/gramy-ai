@@ -25,6 +25,12 @@ function handleTouchEnd(event: TouchEvent): void {
   if (!props.isMobile || !props.isOpen || touchStartX === null || touchStartY === null) {
     return;
   }
+  const host = event.currentTarget as HTMLElement | null;
+  if (host?.querySelector('[data-layer-swiping="true"]')) {
+    touchStartX = null;
+    touchStartY = null;
+    return;
+  }
   const touch = event.changedTouches[0];
   const dx = touch.clientX - touchStartX;
   const dy = Math.abs(touch.clientY - touchStartY);

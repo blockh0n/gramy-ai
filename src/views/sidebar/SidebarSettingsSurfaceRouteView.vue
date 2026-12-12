@@ -147,9 +147,11 @@ watch(
 
 <style scoped lang="scss">
 .sidebar-surface-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;

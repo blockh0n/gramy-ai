@@ -28,7 +28,7 @@ function handleDeleteConversation(conversationId: string): void {
 
 <template>
   <ConversationList
-    :is-open="layout.sidebarOpen.value"
+    :is-open="layout.sidebarOpen.value && sidebarState.isNavigationRoute.value"
     :sessions="conversations.sortedSessions.value"
     :active-conversation-id="conversations.activeConversationId.value"
     @new-conversation="handleNewConversation"

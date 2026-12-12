@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { RouterLink, RouterView } from 'vue-router';
+import { RouterLink } from 'vue-router';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { ROUTE_NAMES } from '@/router/types';
@@ -133,12 +133,6 @@ const surfaceItems = computed(() => [
         </nav>
       </div>
     </div>
-
-    <RouterView v-slot="{ Component, route: surfaceRoute }">
-      <Transition name="surface-slide">
-        <component :is="Component" v-if="Component" :key="surfaceRoute.name ?? surfaceRoute.path" />
-      </Transition>
-    </RouterView>
   </div>
 </template>
 
@@ -278,28 +272,4 @@ const surfaceItems = computed(() => [
   }
 }
 
-.surface-slide-enter-active,
-.surface-slide-leave-active {
-  transition:
-    opacity 180ms $ease-out-expo,
-    transform 220ms $ease-out-expo;
-}
-
-.surface-slide-enter-from,
-.surface-slide-leave-to {
-  opacity: 0;
-  transform: translate3d(18px, 0, 0);
-}
-
-@include reduced-motion {
-  .surface-slide-enter-active,
-  .surface-slide-leave-active {
-    transition: opacity 120ms linear;
-  }
-
-  .surface-slide-enter-from,
-  .surface-slide-leave-to {
-    transform: none;
-  }
-}
 </style>

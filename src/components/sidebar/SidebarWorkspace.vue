@@ -1,15 +1,50 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue';
-import { RouterView } from 'vue-router';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { RouterView, useRoute } from 'vue-router';
+import { useLayerSwipeBack } from '@/composables/useLayerSwipeBack';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { resolveSecondaryTransitionKey } from '@/router/navigation';
+import { ROUTE_NAMES } from '@/router/types';
+import SidebarNavigationRouteView from '@/views/sidebar/SidebarNavigationRouteView.vue';
 import SidebarApplicationMenu from './SidebarApplicationMenu.vue';
 import SidebarNavigationContent from './SidebarNavigationContent.vue';
+import SidebarSurfaceLayer from './SidebarSurfaceLayer.vue';
 import SidebarUserProfile from './SidebarUserProfile.vue';
 
-const { layout, conversations, appSettings } = useWorkspaceContext();
+const route = useRoute();
+const { layout, conversations, appSettings, character } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
+
+const secondaryLayerRef = ref<HTMLElement | null>(null);
+
+const isSecondaryActive = computed(() => !sidebarState.isNavigationRoute.value);
+const isSurfaceActive = computed(() => route.meta.layer === 'surface');
+const canSwipeSecondary = computed(() => isSecondaryActive.value && !isSurfaceActive.value);
+const secondaryTransitionName = ref<'layer-slide' | 'layer-swap'>('layer-slide');
+
+watch(
+  [isSecondaryActive, () => resolveSecondaryTransitionKey(route)],
+  ([nextActive, nextKey], [prevActive, prevKey]) => {
+    secondaryTransitionName.value =
+      nextActive && prevActive && nextKey !== prevKey ? 'layer-swap' : 'layer-slide';
+  },
+  { flush: 'sync' },
+);
+
+const secondarySwipe = useLayerSwipeBack({
+  enabled: canSwipeSecondary,
+  containerRef: secondaryLayerRef,
+  prefersReducedMotion: character.prefersReducedMotion,
+  onCommit: () => sidebarState.openNavigation(),
+});
+
+function isSecondaryRouteActive(activeRoute: {
+  matched: readonly { name?: unknown }[];
+  name?: unknown;
+}): boolean {
+  return resolveSecondaryTransitionKey(activeRoute) !== ROUTE_NAMES.navigation;
+}
 
 function handleNewConversation(): void {
   conversations.createConversation(true);
@@ -43,68 +78,96 @@ onUnmounted(() => {
 
 <template>
   <div class="sidebar-workspace" aria-label="Sidebar workspace">
-    <SidebarApplicationMenu
-      v-if="sidebarState.showSidebarChrome.value"
-      :character-name="appSettings.displayName.value"
-      @close="layout.closeSidebar()"
-      @new-conversation="handleNewConversation"
-      @open-settings="sidebarState.openSettings()"
-      @open-playground="sidebarState.openPlayground()"
-    />
+    <div
+      class="navigation-layer"
+      :aria-hidden="isSecondaryActive || undefined"
+      :inert="isSecondaryActive || undefined"
+    >
+      <SidebarApplicationMenu
+        :character-name="appSettings.displayName.value"
+        @close="layout.closeSidebar()"
+        @new-conversation="handleNewConversation"
+        @open-settings="sidebarState.openSettings()"
+        @open-playground="sidebarState.openPlayground()"
+      />
 
-    <SidebarNavigationContent>
+      <SidebarNavigationContent>
+        <SidebarNavigationRouteView />
+      </SidebarNavigationContent>
+
+      <!-- Safe undo bar after deleting a conversation -->
+      <Transition name="undo-fade">
+        <div
+          v-if="conversations.pendingUndo.value"
+          class="sidebar-workspace__undo"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="sidebar-workspace__undo-text">
+            Deleted “{{ conversations.pendingUndo.value.session.title }}”
+          </span>
+          <button
+            type="button"
+            class="sidebar-workspace__undo-action"
+            @click="conversations.undoDelete()"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            class="sidebar-workspace__undo-dismiss"
+            aria-label="Dismiss"
+            @click="conversations.dismissUndo()"
+          >
+            ×
+          </button>
+        </div>
+      </Transition>
+
+      <SidebarUserProfile
+        :plan-name="appSettings.currentPlanMeta.value.name"
+        @open-profile="sidebarState.openSettingsSurface('subscription')"
+      />
+    </div>
+
+    <div
+      ref="secondaryLayerRef"
+      class="secondary-layer"
+      :class="{ 'secondary-layer--active': isSecondaryActive }"
+      :data-layer-swiping="secondarySwipe.isDragging.value ? 'true' : undefined"
+      :aria-hidden="!isSecondaryActive || isSurfaceActive || undefined"
+      :inert="!isSecondaryActive || isSurfaceActive || undefined"
+      @pointerdown="secondarySwipe.handlers.onPointerDown"
+      @pointermove="secondarySwipe.handlers.onPointerMove"
+      @pointerup="secondarySwipe.handlers.onPointerUp"
+      @pointercancel="secondarySwipe.handlers.onPointerCancel"
+    >
       <RouterView v-slot="{ Component, route: activeRoute }">
-        <Transition name="sidebar-view" mode="out-in">
-          <component
-            :is="Component"
-            v-if="Component"
+        <Transition
+          :name="secondaryTransitionName"
+          @before-enter="secondarySwipe.onBeforeEnter"
+          @after-leave="secondarySwipe.onAfterLeave"
+        >
+          <div
+            v-if="isSecondaryRouteActive(activeRoute) && Component"
             :key="resolveSecondaryTransitionKey(activeRoute)"
-          />
+            class="secondary-layer__panel"
+            :class="{ 'layer-panel--dragging': secondarySwipe.isDragging.value }"
+            :style="secondarySwipe.panelStyle.value"
+          >
+            <component :is="Component" />
+          </div>
         </Transition>
       </RouterView>
-    </SidebarNavigationContent>
+    </div>
 
-    <SidebarUserProfile
-      v-if="sidebarState.showSidebarChrome.value"
-      :plan-name="appSettings.currentPlanMeta.value.name"
-      @open-profile="sidebarState.openSettingsSurface('subscription')"
-    />
-
-    <!-- Safe undo bar after deleting a conversation -->
-    <Transition name="undo-fade">
-      <div
-        v-if="conversations.pendingUndo.value"
-        class="sidebar-workspace__undo"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="sidebar-workspace__undo-text">
-          Deleted “{{ conversations.pendingUndo.value.session.title }}”
-        </span>
-        <button
-          type="button"
-          class="sidebar-workspace__undo-action"
-          @click="conversations.undoDelete()"
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          class="sidebar-workspace__undo-dismiss"
-          aria-label="Dismiss"
-          @click="conversations.dismissUndo()"
-        >
-          ×
-        </button>
-      </div>
-    </Transition>
+    <SidebarSurfaceLayer />
   </div>
 </template>
 
 <style scoped lang="scss">
 .sidebar-workspace {
-  display: flex;
-  flex-direction: column;
+  position: relative;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -173,21 +236,96 @@ onUnmounted(() => {
   }
 }
 
-.sidebar-view-enter-active,
-.sidebar-view-leave-active {
+.navigation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.secondary-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  &--active {
+    pointer-events: auto;
+  }
+
+  &__panel {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background-color: $color-bg-elevated;
+    box-shadow: -10px 0 28px $glass-shadow;
+    touch-action: pan-y;
+    will-change: transform;
+    transform: translate3d(var(--layer-drag-x, 0px), 0, 0);
+    transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+.layer-panel--dragging {
+  transition: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.layer-slide-enter-active,
+.layer-slide-leave-active {
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.layer-slide-leave-active {
+  pointer-events: none;
+}
+
+.layer-slide-enter-from {
+  transform: translate3d(100%, 0, 0);
+}
+
+.layer-slide-leave-to {
+  transform: translate3d(100%, 0, 0);
+}
+
+.layer-swap-enter-active {
+  z-index: 2;
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.layer-swap-leave-active {
+  z-index: 1;
+  pointer-events: none;
   transition:
-    opacity 160ms $ease-out-expo,
-    transform 180ms $ease-out-expo;
+    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.sidebar-view-enter-from {
-  opacity: 0;
-  transform: translate3d(8px, 0, 0);
+.layer-swap-enter-from {
+  transform: translate3d(100%, 0, 0);
 }
 
-.sidebar-view-leave-to {
-  opacity: 0;
-  transform: translate3d(-6px, 0, 0);
+.layer-swap-leave-to {
+  opacity: 0.4;
+  transform: translate3d(-12%, 0, 0);
 }
 
 .undo-fade-enter-active,
@@ -202,17 +340,26 @@ onUnmounted(() => {
 }
 
 @include reduced-motion {
-  .sidebar-view-enter-active,
-  .sidebar-view-leave-active,
+  .secondary-layer__panel {
+    transition: none;
+  }
+
+  .layer-slide-enter-active,
+  .layer-slide-leave-active,
+  .layer-swap-enter-active,
+  .layer-swap-leave-active,
   .undo-fade-enter-active,
   .undo-fade-leave-active {
     transition: opacity 120ms linear;
   }
 
-  .sidebar-view-enter-from,
-  .sidebar-view-leave-to,
+  .layer-slide-enter-from,
+  .layer-slide-leave-to,
+  .layer-swap-enter-from,
+  .layer-swap-leave-to,
   .undo-fade-enter-from,
   .undo-fade-leave-to {
+    opacity: 0;
     transform: none;
   }
 }
