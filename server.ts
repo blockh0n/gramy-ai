@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { DEV_CONTROLS_HEADER, REQUEST_LIMITS } from './shared/companionApi.ts';
+import {
+  DEV_CONTROLS_HEADER,
+  PROXY_SAFE_ERRORS_HEADER,
+  REQUEST_LIMITS,
+  UPSTREAM_STATUS_HEADER,
+} from './shared/companionApi.ts';
 import { CompanionAIService } from './server/aiService.ts';
 import { loadServerConfig } from './server/config.ts';
 import { apiErrorMiddleware, BackendApiError } from './server/errors.ts';
@@ -51,7 +56,11 @@ function createCorsMiddleware(allowedOrigins: Set<string>) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', `Content-Type, ${DEV_CONTROLS_HEADER}`);
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          `Content-Type, ${DEV_CONTROLS_HEADER}, ${PROXY_SAFE_ERRORS_HEADER}`,
+        );
+        res.setHeader('Access-Control-Expose-Headers', `X-Request-Id, ${UPSTREAM_STATUS_HEADER}`);
       } else if (req.method === 'OPTIONS') {
         res.status(403).end();
         return;

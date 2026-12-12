@@ -645,3 +645,76 @@ test('4. Timeout coordination ensures frontend min timeout exceeds backend timeo
     assert.equal(diag.diagnostics.errorCode, 'TIMEOUT');
   });
 });
+
+test('5. Proxy-safe error transport avoids reverse-proxy 502/503/504 HTML interception while preserving standard status codes for direct callers', async () => {
+  const unavailableProvider: ServerAIProvider = {
+    id: 'gemini',
+    mode: 'real',
+    getStatus: () => ({
+      id: 'gemini',
+      mode: 'real',
+      model: 'gemma-4-26b-a4b-it',
+      configured: true,
+      configurationStatus: 'ready',
+      configurationNote: 'Test unavailable provider',
+    }),
+    async generateResponse() {
+      throw new BackendApiError(
+        'PROVIDER_UNAVAILABLE',
+        'AI provider (gemma-4-26b-a4b-it) is temporarily unavailable due to high demand. Please retry shortly.',
+        503,
+        true,
+      );
+    },
+  };
+
+  const config = loadServerConfig({ GEMINI_API_KEY: 'test-key' });
+  const registry = new ProviderRegistry(config);
+  (registry as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
+    'gemini',
+    unavailableProvider,
+  );
+  const service = new CompanionAIService(registry, 5_000);
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createCompanionRouter(service));
+  app.use('/api', apiErrorMiddleware);
+
+  await withExpressApp(app, async (baseUrl) => {
+    const body = JSON.stringify({
+      requestId: 'req-proxy-safe-1',
+      conversationId: 'conv-proxy-safe',
+      systemPrompt: 'System',
+      userMessage: 'Hello',
+      messages: [{ role: 'user', content: 'Hello' }],
+      characterContext: { characterName: 'Gramy', personality: 'Friendly', mood: 'neutral' },
+    });
+
+    // Direct caller (without X-Gramy-Proxy-Safe-Errors) still receives standard HTTP 503
+    const directRes = await fetch(`${baseUrl}/api/companion/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body,
+    });
+    assert.equal(directRes.status, 503);
+
+    // Browser client (with X-Gramy-Proxy-Safe-Errors: 1) receives HTTP 424 + X-Gramy-Upstream-Status: 503
+    const proxySafeRes = await fetch(`${baseUrl}/api/companion/respond`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Gramy-Proxy-Safe-Errors': '1',
+      },
+      body,
+    });
+    assert.equal(proxySafeRes.status, 424);
+    assert.equal(proxySafeRes.headers.get('x-gramy-upstream-status'), '503');
+    const json = (await proxySafeRes.json()) as {
+      error: { code: string; message: string; retryable: boolean };
+      diagnostics?: { httpStatus: number | null };
+    };
+    assert.equal(json.error.code, 'PROVIDER_UNAVAILABLE');
+    assert.equal(json.diagnostics?.httpStatus, 503);
+  });
+});

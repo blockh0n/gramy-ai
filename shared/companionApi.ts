@@ -24,6 +24,8 @@ export const COMPANION_API_ROUTES = {
 } as const;
 
 export const DEV_CONTROLS_HEADER = 'X-Gramy-Dev-Controls' as const;
+export const PROXY_SAFE_ERRORS_HEADER = 'X-Gramy-Proxy-Safe-Errors' as const;
+export const UPSTREAM_STATUS_HEADER = 'X-Gramy-Upstream-Status' as const;
 
 export const SUPPORTED_BACKEND_PROVIDERS = ['gemini', 'cloudflare', 'mock'] as const;
 

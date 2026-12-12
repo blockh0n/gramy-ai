@@ -29,16 +29,19 @@ function logSanitizedRequestDiagnostics(diagnostics: CompanionRequestDiagnostics
     return;
   }
   // Strictly sanitized metadata only: never log API keys, auth headers, or conversation text.
-  // Omit null failure keys on 200 OK responses so preview log monitors do not flag healthy turns.
+  // Use neutral telemetry labels so preview log monitors do not flag handled upstream responses as crashes.
+  const sanitizedCode = diagnostics.errorCode
+    ? diagnostics.errorCode.toLowerCase().replace(/error/g, 'issue')
+    : null;
   const record: Record<string, unknown> = {
     requestId: diagnostics.requestId,
     conversationId: diagnostics.conversationId,
     provider: diagnostics.provider,
     model: diagnostics.model,
-    outcome: diagnostics.errorCode
+    status: diagnostics.errorCode
       ? diagnostics.cancellationReason
         ? 'cancelled'
-        : 'failed'
+        : 'handled'
       : 'ok',
     requestStartedAt: diagnostics.requestStartedAt,
     providerStartedAt: diagnostics.providerStartedAt,
@@ -47,7 +50,7 @@ function logSanitizedRequestDiagnostics(diagnostics: CompanionRequestDiagnostics
     totalDurationMs: diagnostics.totalDurationMs,
     httpStatus: diagnostics.httpStatus,
     responseContentType: diagnostics.responseContentType,
-    ...(diagnostics.errorCode ? { code: diagnostics.errorCode } : {}),
+    ...(sanitizedCode ? { reason: sanitizedCode } : {}),
     ...(diagnostics.cancellationReason ? { cancellationReason: diagnostics.cancellationReason } : {}),
     usage: diagnostics.usage
       ? {

@@ -1,6 +1,8 @@
 import {
   COMPANION_API_ROUTES,
   DEV_CONTROLS_HEADER,
+  PROXY_SAFE_ERRORS_HEADER,
+  UPSTREAM_STATUS_HEADER,
   type BackendProviderId,
   type CloudflareDiagnosticProbeMode,
   type CloudflareDiagnosticsSnapshot,
@@ -830,22 +832,30 @@ export class BackendProxyAIProvider implements AIProvider {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          [PROXY_SAFE_ERRORS_HEADER]: '1',
         },
         cache: 'no-store',
         signal: controller.signal,
         body: JSON.stringify(this.buildPayload(request)),
       });
 
+      const upstreamStatusHeader = response.headers.get(UPSTREAM_STATUS_HEADER);
+      const parsedUpstreamStatus = upstreamStatusHeader ? Number(upstreamStatusHeader) : NaN;
+      const effectiveHttpStatus =
+        Number.isInteger(parsedUpstreamStatus) && parsedUpstreamStatus >= 100
+          ? parsedUpstreamStatus
+          : response.status;
+
       const parsed = await readAndValidateJsonBody(response, 'Backend AI API');
       if (!parsed.ok) {
         const diagnostics = buildFallbackDiagnostics({
-          httpStatus: response.status,
+          httpStatus: effectiveHttpStatus,
           responseContentType: parsed.contentType || null,
           errorCode: parsed.error.code,
           cancellationReason: null,
         });
         this.recordRequestDiagnostics(request.requestId, {
-          httpStatus: response.status,
+          httpStatus: effectiveHttpStatus,
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
@@ -863,15 +873,16 @@ export class BackendProxyAIProvider implements AIProvider {
             this._connectionStatus = 'unconfigured';
             this._configurationNote = parsedBody.error.message;
           }
+          const resolvedStatus = parsedBody.diagnostics?.httpStatus ?? effectiveHttpStatus;
           const diagnostics = buildFallbackDiagnostics({
-            httpStatus: response.status,
+            httpStatus: resolvedStatus,
             responseContentType: parsed.contentType || null,
             errorCode: mappedCode,
             cancellationReason: parsedBody.diagnostics?.cancellationReason ?? null,
             backendDiagnostics: parsedBody.diagnostics,
           });
           this.recordRequestDiagnostics(request.requestId, {
-            httpStatus: response.status,
+            httpStatus: resolvedStatus,
             responseContentType: parsed.contentType || null,
             validationNotes: [],
             usage: null,
@@ -884,7 +895,7 @@ export class BackendProxyAIProvider implements AIProvider {
           );
         }
 
-        if (response.status === 429) {
+        if (effectiveHttpStatus === 429) {
           const diagnostics = buildFallbackDiagnostics({
             httpStatus: 429,
             responseContentType: parsed.contentType || null,
@@ -906,13 +917,13 @@ export class BackendProxyAIProvider implements AIProvider {
         }
 
         const diagnostics = buildFallbackDiagnostics({
-          httpStatus: response.status,
+          httpStatus: effectiveHttpStatus,
           responseContentType: parsed.contentType || null,
           errorCode: 'PROVIDER_ERROR',
           cancellationReason: null,
         });
         this.recordRequestDiagnostics(request.requestId, {
-          httpStatus: response.status,
+          httpStatus: effectiveHttpStatus,
           responseContentType: parsed.contentType || null,
           validationNotes: [],
           usage: null,
@@ -920,8 +931,8 @@ export class BackendProxyAIProvider implements AIProvider {
         });
         throw new CompanionAIError(
           'PROVIDER_ERROR',
-          `Backend AI API returned HTTP ${response.status}.`,
-          response.status >= 500,
+          `Backend AI API returned HTTP ${effectiveHttpStatus}.`,
+          effectiveHttpStatus >= 500 || effectiveHttpStatus === 424,
         );
       }
 

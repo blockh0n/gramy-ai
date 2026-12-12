@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type {
-  CompanionApiErrorCode,
-  CompanionApiErrorResponse,
-  CompanionRequestDiagnostics,
+import {
+  PROXY_SAFE_ERRORS_HEADER,
+  UPSTREAM_STATUS_HEADER,
+  type CompanionApiErrorCode,
+  type CompanionApiErrorResponse,
+  type CompanionRequestDiagnostics,
 } from '../shared/companionApi.ts';
 
 export class BackendApiError extends Error {
@@ -112,5 +114,23 @@ export function apiErrorMiddleware(
   }
 
   const normalized = normalizeToBackendApiError(err);
+  res.setHeader('Cache-Control', 'no-store');
+
+  // Reverse proxies configured with `proxy_intercept_errors on; error_page 502 503 504 = /warmup.html;`
+  // overwrite Express 502/503/504 JSON errors with an HTML startup page. When the browser client
+  // explicitly opts in via X-Gramy-Proxy-Safe-Errors: 1, transport the full JSON error envelope over
+  // HTTP 424 (Failed Dependency) and preserve the true status in X-Gramy-Upstream-Status and diagnostics.
+  const proxySafeRequested = _req.header(PROXY_SAFE_ERRORS_HEADER) === '1';
+  const isProxyInterceptedStatus =
+    normalized.statusCode === 502 ||
+    normalized.statusCode === 503 ||
+    normalized.statusCode === 504;
+
+  if (proxySafeRequested && isProxyInterceptedStatus) {
+    res.setHeader(UPSTREAM_STATUS_HEADER, String(normalized.statusCode));
+    res.status(424).json(normalized.toResponseBody());
+    return;
+  }
+
   res.status(normalized.statusCode).json(normalized.toResponseBody());
 }
