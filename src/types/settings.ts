@@ -8,13 +8,6 @@ export type VoiceOptionId = 'soft-cloud' | 'warm-breeze' | 'crisp-mist' | 'calm-
 
 export type SubscriptionPlanId = 'free' | 'pro' | 'ultra';
 
-export type SettingsSectionId =
-  | 'general'
-  | 'character'
-  | 'voice'
-  | 'assistant'
-  | 'subscription';
-
 export interface VoiceOption {
   id: VoiceOptionId;
   name: string;

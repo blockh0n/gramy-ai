@@ -158,6 +158,8 @@ test('Stage 1 layout architecture enforces permanent Primary & push-based Sideba
   assert.doesNotMatch(workspace, /position:\s*fixed/);
   assert.doesNotMatch(workspace, /v-if="isOpen"/);
 
-  // CharacterPlayground stays anchored within Primary rather than viewport-fixed
-  assert.match(playground, /\.playground-root\s*\{[\s\S]*?position:\s*absolute;/);
+  // CharacterPlayground migrated out of Primary into SidebarPlaygroundRouteView without overlay positioning
+  assert.doesNotMatch(homeView, /<CharacterPlayground/);
+  assert.doesNotMatch(playground, /position:\s*fixed/);
+  assert.doesNotMatch(playground, /position:\s*absolute/);
 });

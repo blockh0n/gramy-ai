@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAppLayout } from '@/composables/useAppLayout';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useConversations } from '@/composables/useConversations';
+import { useSidebarState } from '@/composables/useSidebarState';
 import { provideWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
@@ -11,7 +12,6 @@ import { useVoiceDemo } from '@/composables/useVoiceDemo';
 import { setConversationValidator } from '@/router';
 import { extractConversationIdParam } from '@/router/navigation';
 import { ROUTE_NAMES } from '@/router/types';
-import type { SettingsSectionId } from '@/types/settings';
 import AppLayout from '@/components/layout/AppLayout.vue';
 import SidebarWorkspace from '@/components/sidebar/SidebarWorkspace.vue';
 import GramyCharacter from '@/components/character/GramyCharacter.vue';
@@ -19,8 +19,6 @@ import GramySpeechBubble from '@/components/character/GramySpeechBubble.vue';
 import GramyChatInput from '@/components/chat/GramyChatInput.vue';
 import GramyVoiceBar from '@/components/voice/GramyVoiceBar.vue';
 import CharacterStatus from '@/components/ui/CharacterStatus.vue';
-import CharacterPlayground from '@/components/ui/CharacterPlayground.vue';
-import SettingsModal from '@/components/settings/SettingsModal.vue';
 
 const router = useRouter();
 const layout = useAppLayout();
@@ -58,16 +56,11 @@ const isActiveConversationGenerating = computed(
 );
 
 const voice = useVoiceDemo(character, settings, conversations);
+const sidebarState = useSidebarState({ conversations, router });
 
-const isSettingsOpen = ref(false);
-const settingsInitialSection = ref<SettingsSectionId>('general');
-
-function openSettings(section: SettingsSectionId = 'general'): void {
-  settingsInitialSection.value = section;
-  if (layout.isMobile.value) {
-    layout.closeSidebar();
-  }
-  isSettingsOpen.value = true;
+function openSettingsRoute(): void {
+  layout.openSidebar();
+  void sidebarState.openSettings();
 }
 
 provideWorkspaceContext({
@@ -83,7 +76,7 @@ provideWorkspaceContext({
     setAppearance,
     selectSubscriptionPlan,
   },
-  openSettingsModal: openSettings,
+  sendMessage: handleSubmitMessage,
 });
 
 setConversationValidator((id) => Boolean(conversations.getConversationById(id)));
@@ -105,7 +98,6 @@ onUnmounted(() => {
 });
 
 function toggleSidebar(): void {
-  isSettingsOpen.value = false;
   layout.toggleSidebar();
 }
 
@@ -239,10 +231,12 @@ const hintText = computed(() => {
           <button
             type="button"
             class="header-icon-btn"
-            :class="{ 'header-icon-btn--active': isSettingsOpen }"
+            :class="{
+              'header-icon-btn--active': layout.sidebarOpen.value && sidebarState.isSettingsRoute.value,
+            }"
             aria-label="Open settings"
             title="Settings"
-            @click="openSettings('general')"
+            @click="openSettingsRoute"
           >
             <svg
               width="18"
@@ -384,64 +378,9 @@ const hintText = computed(() => {
         </div>
       </footer>
 
-      <CharacterPlayground
-          :active-state="character.state.value"
-          :pinned-state="character.pinnedState.value"
-          :active-mood="character.mood.value"
-          :pinned-mood="character.pinnedMood.value"
-          :animation-intensity="character.animationIntensity.value"
-          :is-dragging="character.isDragging.value"
-          :diagnostics="character.diagnostics.value"
-          :conversation-diagnostics="conversations.diagnostics.value"
-          :personality-id="character.personality.value.id"
-          :intelligence-diagnostics="intelligence.diagnostics.value"
-          :mock-fault-mode="intelligence.mockFaultMode.value"
-          @select-state="character.setPinnedState"
-          @select-mood="character.setPinnedMood"
-          @update-intensity="character.animationIntensity.value = $event"
-          @dispatch-event="character.dispatchEvent"
-          @trigger-autonomous="character.triggerAutonomousAction"
-          @trigger-thought="character.triggerAutonomousThought"
-          @simulate-inactivity="character.simulateInactivity"
-          @simulate-return="character.simulateUserReturn"
-          @simulate-shaking="character.simulateShaking"
-          @simulate-petting="character.simulatePetting"
-          @reset-tolerance="character.resetInteractionTolerance"
-          @simulate-positive="character.simulatePositiveInteraction"
-          @simulate-negative="character.simulateNegativeInteraction"
-          @adjust-comfort="character.adjustComfort"
-          @trigger-recovery="character.triggerEmotionalRecovery"
-          @reset-continuity="character.resetEmotionalContext"
-          @select-personality="character.setPersonalityProfile"
-          @select-provider-mode="intelligence.setProviderMode"
-          @open-ai-settings="openSettings('assistant')"
-          @refresh-providers="intelligence.refreshProviders"
-          @refresh-cloudflare-diagnostics="intelligence.refreshCloudflareDiagnostics"
-          @run-cloudflare-diagnostic-test="intelligence.runCloudflareDiagnosticTest"
-          @select-context-window="intelligence.setContextWindowSize"
-          @select-mock-fault="intelligence.setMockFaultMode"
-          @refresh-backend-health="intelligence.refreshBackendHealth"
-          @send-test-message="handleSubmitMessage"
-          @reset-default="character.resetToDefault"
-        />
       </div>
     </template>
   </AppLayout>
-
-  <SettingsModal
-    :is-open="isSettingsOpen"
-    :settings="settings"
-    :initial-section="settingsInitialSection"
-    :provider-catalog="intelligence.diagnostics.value.providerCatalog"
-    :provider-mode="intelligence.providerMode.value"
-    :context-overview="intelligence.diagnostics.value.currentContextOverview"
-    :latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"
-    @close="isSettingsOpen = false"
-    @select-plan="selectSubscriptionPlan"
-    @select-backend-provider="intelligence.selectBackendProvider"
-    @select-backend-model="intelligence.selectBackendModel"
-    @refresh-providers="intelligence.refreshProviders"
-  />
 </template>
 
 <style scoped lang="scss">

@@ -692,7 +692,7 @@ test('12. Security boundaries, BackendProxyAIProvider model sync, and Settings/P
     await close();
   }
 
-  // Structural verification: Provider selection moved to SettingsModal and removed from CharacterPlayground
+  // Structural verification: Provider selection lives in SettingsAssistantSection and remains absent from CharacterPlayground
   const playgroundSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/ui/CharacterPlayground.vue'),
     'utf8',
@@ -703,7 +703,7 @@ test('12. Security boundaries, BackendProxyAIProvider model sync, and Settings/P
   assert.ok(playgroundSource.includes('Cloudflare Diagnostics'));
 
   const settingsSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/settings/SettingsModal.vue'),
+    path.resolve(process.cwd(), 'src/components/settings/SettingsAssistantSection.vue'),
     'utf8',
   );
   assert.ok(settingsSource.includes('select-backend-provider'));

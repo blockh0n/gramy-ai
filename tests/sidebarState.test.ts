@@ -152,10 +152,14 @@ test('Stage 3 Sidebar components enforce route-driven Menu/Content/Profile and k
   const homeView = readProjectFile('src/views/HomeView.vue');
   const appRoot = readProjectFile('src/App.vue');
 
-  // Root App + HomeView keep AppLayout & PrimaryRegion permanently mounted (no root RouterView)
+  // Root App + HomeView keep AppLayout & PrimaryRegion permanently mounted (no root RouterView, no legacy SettingsModal/CharacterPlayground)
   assert.doesNotMatch(appRoot, /<RouterView/);
   assert.match(homeView, /<AppLayout/);
   assert.doesNotMatch(homeView, /<RouterView/);
+  assert.doesNotMatch(homeView, /SettingsModal/);
+  assert.doesNotMatch(homeView, /CharacterPlayground/);
+  assert.doesNotMatch(homeView, /isSettingsOpen/);
+  assert.doesNotMatch(homeView, /openSettingsModal/);
   assert.match(homeView, /provideWorkspaceContext/);
   assert.match(homeView, /setConversationValidator/);
 

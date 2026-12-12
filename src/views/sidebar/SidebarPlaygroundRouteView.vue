@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from 'vue';
+import CharacterPlayground from '@/components/ui/CharacterPlayground.vue';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 
-const { layout, conversations, character, intelligence } = useWorkspaceContext();
+const { layout, conversations, character, intelligence, sendMessage } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
+
+onMounted(() => {
+  void intelligence.refreshProviders();
+  void intelligence.refreshCloudflareDiagnostics();
+});
 </script>
 
 <template>
@@ -57,28 +64,46 @@ const sidebarState = useSidebarState({ conversations });
     </header>
 
     <div class="sidebar-playground-route__body">
-      <dl class="sidebar-playground-route__stats">
-        <div class="sidebar-playground-route__stat">
-          <dt>Character state</dt>
-          <dd>{{ character.state.value }}</dd>
-        </div>
-        <div class="sidebar-playground-route__stat">
-          <dt>Character mood</dt>
-          <dd>{{ character.mood.value }}</dd>
-        </div>
-        <div class="sidebar-playground-route__stat">
-          <dt>AI provider</dt>
-          <dd>{{ intelligence.diagnostics.value.activeProvider }}</dd>
-        </div>
-        <div class="sidebar-playground-route__stat">
-          <dt>Provider mode</dt>
-          <dd>{{ intelligence.providerMode.value }}</dd>
-        </div>
-      </dl>
-
-      <p class="sidebar-playground-route__note">
-        Interactive playground diagnostics stay anchored in the Primary companion view until Stage 4 route migration.
-      </p>
+      <CharacterPlayground
+        :active-state="character.state.value"
+        :pinned-state="character.pinnedState.value"
+        :active-mood="character.mood.value"
+        :pinned-mood="character.pinnedMood.value"
+        :animation-intensity="character.animationIntensity.value"
+        :is-dragging="character.isDragging.value"
+        :diagnostics="character.diagnostics.value"
+        :conversation-diagnostics="conversations.diagnostics.value"
+        :personality-id="character.personality.value.id"
+        :intelligence-diagnostics="intelligence.diagnostics.value"
+        :mock-fault-mode="intelligence.mockFaultMode.value"
+        @select-state="character.setPinnedState"
+        @select-mood="character.setPinnedMood"
+        @update-intensity="character.animationIntensity.value = $event"
+        @dispatch-event="character.dispatchEvent"
+        @trigger-autonomous="character.triggerAutonomousAction"
+        @trigger-thought="character.triggerAutonomousThought"
+        @simulate-inactivity="character.simulateInactivity"
+        @simulate-return="character.simulateUserReturn"
+        @simulate-shaking="character.simulateShaking"
+        @simulate-petting="character.simulatePetting"
+        @reset-tolerance="character.resetInteractionTolerance"
+        @simulate-positive="character.simulatePositiveInteraction"
+        @simulate-negative="character.simulateNegativeInteraction"
+        @adjust-comfort="character.adjustComfort"
+        @trigger-recovery="character.triggerEmotionalRecovery"
+        @reset-continuity="character.resetEmotionalContext"
+        @select-personality="character.setPersonalityProfile"
+        @select-provider-mode="intelligence.setProviderMode"
+        @open-ai-settings="sidebarState.openSettingsSurface('assistant')"
+        @refresh-providers="intelligence.refreshProviders"
+        @refresh-cloudflare-diagnostics="intelligence.refreshCloudflareDiagnostics"
+        @run-cloudflare-diagnostic-test="intelligence.runCloudflareDiagnosticTest"
+        @select-context-window="intelligence.setContextWindowSize"
+        @select-mock-fault="intelligence.setMockFaultMode"
+        @refresh-backend-health="intelligence.refreshBackendHealth"
+        @send-test-message="sendMessage"
+        @reset-default="character.resetToDefault"
+      />
     </div>
   </section>
 </template>
@@ -147,44 +172,8 @@ const sidebarState = useSidebarState({ conversations });
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  &__stats {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px;
-    border-radius: 12px;
-    border: 1px solid $color-border-subtle;
-    background-color: var(--control-subtle-bg);
-  }
-
-  &__stat {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: $font-size-xs;
-
-    dt {
-      color: $color-text-muted;
-    }
-
-    dd {
-      font-weight: 500;
-      color: $color-text-primary;
-      text-transform: capitalize;
-    }
-  }
-
-  &__note {
-    font-size: $font-size-xs;
-    line-height: 1.45;
-    color: $color-text-secondary;
+    padding: 14px 14px 24px;
+    overscroll-behavior: contain;
   }
 }
 </style>

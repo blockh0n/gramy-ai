@@ -5,24 +5,50 @@ import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { ROUTE_NAMES } from '@/router/types';
 
-const { layout, conversations, appSettings, openSettingsModal } = useWorkspaceContext();
+const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
+const activeProviderName = computed(() => {
+  const catalog = intelligence.diagnostics.value.providerCatalog;
+  const match = catalog.providers.find((p) => p.id === catalog.activeProvider);
+  return match?.name ?? intelligence.diagnostics.value.activeProvider;
+});
+
 const surfaceItems = computed(() => [
+  {
+    routeName: ROUTE_NAMES.settingsGeneral,
+    label: 'General',
+    value: appSettings.displayName.value,
+  },
   {
     routeName: ROUTE_NAMES.settingsLanguage,
     label: 'Language',
     value: appSettings.settings.general.language,
   },
   {
-    routeName: ROUTE_NAMES.settingsSubscription,
-    label: 'Subscription',
-    value: appSettings.currentPlanMeta.value.name,
-  },
-  {
     routeName: ROUTE_NAMES.settingsAppearance,
     label: 'Appearance',
     value: appSettings.settings.general.appearance,
+  },
+  {
+    routeName: ROUTE_NAMES.settingsCharacter,
+    label: 'Character',
+    value: `${appSettings.settings.character.animationIntensity.toFixed(1)}×`,
+  },
+  {
+    routeName: ROUTE_NAMES.settingsVoice,
+    label: 'Voice',
+    value: appSettings.settings.voice.voiceResponsesEnabled ? 'On' : 'Muted',
+  },
+  {
+    routeName: ROUTE_NAMES.settingsAssistant,
+    label: 'AI Assistant',
+    value: activeProviderName.value,
+  },
+  {
+    routeName: ROUTE_NAMES.settingsSubscription,
+    label: 'Subscription',
+    value: appSettings.currentPlanMeta.value.name,
   },
 ]);
 </script>
@@ -105,19 +131,6 @@ const surfaceItems = computed(() => [
             </span>
           </RouterLink>
         </nav>
-
-        <div class="sidebar-settings-route__footer-card">
-          <p class="sidebar-settings-route__note">
-            Full settings panels remain in the Settings modal until Stage 4 migration.
-          </p>
-          <button
-            type="button"
-            class="sidebar-settings-route__cta"
-            @click="openSettingsModal('general')"
-          >
-            Open full Settings
-          </button>
-        </div>
       </div>
     </div>
 
@@ -155,19 +168,19 @@ const surfaceItems = computed(() => [
     padding: 12px 12px 20px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
     overscroll-behavior: contain;
   }
 
   &__list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
   }
 
   &__row {
     width: 100%;
-    min-height: 44px;
+    min-height: 46px;
     padding: 0 12px;
     border-radius: 10px;
     border: 1px solid $color-border-subtle;
@@ -201,51 +214,17 @@ const surfaceItems = computed(() => [
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     color: $color-text-muted;
   }
 
   &__row-value {
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: $font-size-xs;
     text-transform: capitalize;
-  }
-
-  &__footer-card {
-    padding: 12px;
-    border-radius: 12px;
-    border: 1px solid $color-border-subtle;
-    background-color: var(--control-subtle-bg);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  &__note {
-    font-size: $font-size-xs;
-    line-height: 1.45;
-    color: $color-text-secondary;
-  }
-
-  &__cta {
-    min-height: 36px;
-    padding: 0 12px;
-    border-radius: 9px;
-    border: 1px solid $color-border-subtle;
-    background-color: var(--control-subtle-hover);
-    color: $color-text-primary;
-    font-size: $font-size-xs;
-    font-weight: 500;
-    cursor: pointer;
-    transition:
-      background-color $duration-fast $ease-out-expo,
-      border-color $duration-fast $ease-out-expo;
-
-    &:hover {
-      border-color: $color-border-hover;
-    }
-
-    &:focus-visible {
-      @include focus-ring;
-    }
   }
 }
 

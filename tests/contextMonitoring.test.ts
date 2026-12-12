@@ -685,18 +685,22 @@ test('8. Orchestrator tracks per-conversation monitoring, excludes cancelled req
   assert.equal(intelligence.diagnostics.value.activeConversationMonitoring, null);
 });
 
-test('9. SettingsModal, HomeView, and CharacterPlayground expose required monitoring UI without violating separation rules', () => {
-  const homeSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/views/HomeView.vue'),
+test('9. Settings Assistant route view, SettingsAssistantSection, and CharacterPlayground expose required monitoring UI without violating separation rules', () => {
+  const surfaceRouteSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
     'utf8',
   );
-  assert.ok(homeSource.includes(':context-overview="intelligence.diagnostics.value.currentContextOverview"'));
   assert.ok(
-    homeSource.includes(':latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"'),
+    surfaceRouteSource.includes(':context-overview="intelligence.diagnostics.value.currentContextOverview"'),
+  );
+  assert.ok(
+    surfaceRouteSource.includes(
+      ':latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"',
+    ),
   );
 
   const settingsSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/settings/SettingsModal.vue'),
+    path.resolve(process.cwd(), 'src/components/settings/SettingsAssistantSection.vue'),
     'utf8',
   );
   assert.ok(settingsSource.includes('Context &amp; Usage'));

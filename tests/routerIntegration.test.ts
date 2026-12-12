@@ -29,17 +29,25 @@ test('Router configuration defines explicit names, layers, nested Surface routes
   assert.ok(router.hasRoute(ROUTE_NAMES.navigation));
   assert.ok(router.hasRoute(ROUTE_NAMES.conversation));
   assert.ok(router.hasRoute(ROUTE_NAMES.settings));
+  assert.ok(router.hasRoute(ROUTE_NAMES.settingsGeneral));
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsLanguage));
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsSubscription));
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsAppearance));
+  assert.ok(router.hasRoute(ROUTE_NAMES.settingsCharacter));
+  assert.ok(router.hasRoute(ROUTE_NAMES.settingsVoice));
+  assert.ok(router.hasRoute(ROUTE_NAMES.settingsAssistant));
   assert.ok(router.hasRoute(ROUTE_NAMES.playground));
 
   // Verify nested Surface child routes live under /app/settings
   const settingsRecord = APP_ROUTES.find((r) => r.name === ROUTE_NAMES.settings);
-  assert.ok(settingsRecord?.children && settingsRecord.children.length === 3);
+  assert.ok(settingsRecord?.children && settingsRecord.children.length === 7);
   for (const child of settingsRecord.children) {
     assert.equal(child.meta?.layer, 'surface');
     assert.equal(child.meta?.parentRouteName, ROUTE_NAMES.settings);
+    assert.equal(resolveSecondaryTransitionKey({ matched: [settingsRecord, child], name: child.name }), ROUTE_NAMES.settings);
+    assert.deepEqual(resolveBackTarget({ meta: child.meta ?? { layer: 'surface' } }), {
+      name: ROUTE_NAMES.settings,
+    });
   }
 
   // Root redirects to /app default navigation

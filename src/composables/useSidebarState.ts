@@ -23,6 +23,8 @@ export interface SidebarNavigationController {
   showSidebarChrome: ComputedRef<boolean>;
   isNavigationRoute: ComputedRef<boolean>;
   isConversationRoute: ComputedRef<boolean>;
+  isSettingsRoute: ComputedRef<boolean>;
+  isPlaygroundRoute: ComputedRef<boolean>;
   routeConversationId: ComputedRef<string | null>;
   openNavigation: () => Promise<NavigationFailure | void | undefined>;
   openConversation: (conversationId: string) => Promise<boolean>;
@@ -34,13 +36,17 @@ export interface SidebarNavigationController {
 }
 
 const SURFACE_ROUTE_MAP: Record<SettingsSurfaceKey, string> = {
+  general: ROUTE_NAMES.settingsGeneral,
   language: ROUTE_NAMES.settingsLanguage,
   subscription: ROUTE_NAMES.settingsSubscription,
   appearance: ROUTE_NAMES.settingsAppearance,
+  character: ROUTE_NAMES.settingsCharacter,
+  voice: ROUTE_NAMES.settingsVoice,
+  assistant: ROUTE_NAMES.settingsAssistant,
 };
 
 /**
- * Route-derived Sidebar navigation helper for Stage 3.
+ * Route-derived Sidebar navigation helper.
  *
  * Vue Router is the single source of truth for Sidebar navigation state; no separate
  * sidebarView ref exists that could disagree with the active route.
@@ -66,6 +72,16 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
 
   const isConversationRoute = computed<boolean>(
     () => activeRoute.value.name === ROUTE_NAMES.conversation,
+  );
+
+  const isSettingsRoute = computed<boolean>(
+    () =>
+      activeRoute.value.name === ROUTE_NAMES.settings ||
+      activeRoute.value.meta.parentRouteName === ROUTE_NAMES.settings,
+  );
+
+  const isPlaygroundRoute = computed<boolean>(
+    () => activeRoute.value.name === ROUTE_NAMES.playground,
   );
 
   const routeConversationId = computed<string | null>(() =>
@@ -126,6 +142,8 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
     showSidebarChrome,
     isNavigationRoute,
     isConversationRoute,
+    isSettingsRoute,
+    isPlaygroundRoute,
     routeConversationId,
     openNavigation,
     openConversation,

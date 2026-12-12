@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import type { AppSettings, SubscriptionPlanId, ThemeAppearance } from '@/types/settings';
 import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
 
@@ -92,16 +92,21 @@ export function useAppSettings() {
     { immediate: true },
   );
 
-  onMounted(() => {
-    colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    systemPrefersDark.value = colorSchemeQuery.matches;
-    colorSchemeQuery.addEventListener('change', handleSystemSchemeChange);
-    applyThemeToDocument(resolvedTheme.value);
-  });
+  if (getCurrentInstance()) {
+    onMounted(() => {
+      if (typeof window === 'undefined') {
+        return;
+      }
+      colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      systemPrefersDark.value = colorSchemeQuery.matches;
+      colorSchemeQuery.addEventListener('change', handleSystemSchemeChange);
+      applyThemeToDocument(resolvedTheme.value);
+    });
 
-  onUnmounted(() => {
-    colorSchemeQuery?.removeEventListener('change', handleSystemSchemeChange);
-  });
+    onUnmounted(() => {
+      colorSchemeQuery?.removeEventListener('change', handleSystemSchemeChange);
+    });
+  }
 
   return {
     settings,

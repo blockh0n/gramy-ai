@@ -35,7 +35,7 @@ export function resolveBackTarget(
  * between conversations preserves the focused workspace instance.
  */
 export function resolveSecondaryTransitionKey(
-  route: Pick<RouteLocationNormalizedLoaded, 'matched' | 'name'>,
+  route: { matched: readonly { name?: unknown }[]; name?: unknown },
 ): string {
   const topMatched = route.matched[0]?.name;
   if (topMatched) {

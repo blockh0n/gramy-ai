@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import type {
   CloudflareDiagnosticProbeMode,
   CloudflareErrorCategory,
@@ -96,7 +96,6 @@ const MOCK_FAULT_OPTIONS: { value: MockFaultMode; label: string }[] = [
   { value: 'rate-limit', label: 'Fault: Rate Limit' },
 ];
 
-const isOpen = ref(false);
 const showRecentRecords = ref(false);
 const showChatEvents = ref(false);
 const showResponseJson = ref(false);
@@ -214,14 +213,6 @@ function formatSourceShort(source: MetricSource): string {
   return 'unavailable';
 }
 
-function toggleOpen(): void {
-  isOpen.value = !isOpen.value;
-  if (isOpen.value) {
-    emit('refresh-providers');
-    emit('refresh-cloudflare-diagnostics');
-  }
-}
-
 function formatBoundaryStage(stage: CharacterDiagnostics['boundaries']['stage']): string {
   switch (stage) {
     case 'stage-1':
@@ -323,70 +314,34 @@ function handleMockFaultChange(event: Event): void {
   emit('select-mock-fault', mode);
 }
 
-function handleGlobalKeyDown(event: KeyboardEvent): void {
-  if (event.altKey && event.key.toLowerCase() === 'p') {
-    event.preventDefault();
-    toggleOpen();
-  } else if (event.key === 'Escape' && isOpen.value) {
-    isOpen.value = false;
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleGlobalKeyDown);
-});
-
 onUnmounted(() => {
   if (holdReleaseTimer !== null) {
     clearTimeout(holdReleaseTimer);
     holdReleaseTimer = null;
   }
-  window.removeEventListener('keydown', handleGlobalKeyDown);
 });
 </script>
 
 <template>
   <aside class="playground-root" aria-label="Developer character playground">
-    <Transition name="playground-panel">
-      <div
-        v-if="isOpen"
-        class="playground-panel"
-        role="region"
-        aria-label="Character playground controls"
-      >
-        <div class="playground-panel__header">
-          <span class="playground-panel__title">Companion Playground</span>
-          <div class="playground-panel__header-actions">
-            <button
-              type="button"
-              class="playground-mode-btn"
-              title="Reset mood, state, and position to default"
-              @click="emit('reset-default')"
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              class="playground-close-btn"
-              aria-label="Close playground"
-              @click="isOpen = false"
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </button>
-          </div>
+    <div
+      class="playground-panel"
+      role="region"
+      aria-label="Character playground controls"
+    >
+      <div class="playground-panel__header">
+        <span class="playground-panel__title">Companion Playground</span>
+        <div class="playground-panel__header-actions">
+          <button
+            type="button"
+            class="playground-mode-btn"
+            title="Reset mood, state, and position to default"
+            @click="emit('reset-default')"
+          >
+            Reset
+          </button>
         </div>
+      </div>
 
         <!-- Live Companion Core Diagnostics -->
         <dl class="playground-diagnostics">
@@ -1794,110 +1749,20 @@ onUnmounted(() => {
             @input="handleIntensityInput"
           />
         </div>
-      </div>
-    </Transition>
-
-    <button
-      type="button"
-      class="playground-toggle"
-      :class="{
-        'playground-toggle--open': isOpen || pinnedState !== null || pinnedMood !== null,
-      }"
-      :aria-expanded="isOpen"
-      title="Toggle Companion Playground (Alt+P)"
-      @click="toggleOpen"
-    >
-      <svg
-        width="15"
-        height="15"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <line x1="4" y1="21" x2="4" y2="14" />
-        <line x1="4" y1="10" x2="4" y2="3" />
-        <line x1="12" y1="21" x2="12" y2="12" />
-        <line x1="12" y1="8" x2="12" y2="3" />
-        <line x1="20" y1="21" x2="20" y2="16" />
-        <line x1="20" y1="12" x2="20" y2="3" />
-        <line x1="2" y1="14" x2="6" y2="14" />
-        <line x1="10" y1="8" x2="14" y2="8" />
-        <line x1="18" y1="16" x2="22" y2="16" />
-      </svg>
-      <span class="playground-toggle__text">Playground</span>
-    </button>
+    </div>
   </aside>
 </template>
 
 <style scoped lang="scss">
 .playground-root {
-  position: absolute;
-  right: 24px;
-  bottom: 24px;
-  max-width: calc(100% - 48px);
-  z-index: 40;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-  pointer-events: none;
-
-  @include mobile-only {
-    right: 14px;
-    max-width: calc(100% - 28px);
-    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-.playground-toggle {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 0 13px;
-  @include liquid-glass-interactive($radius-sm);
-  color: $color-text-secondary;
-  font-size: $font-size-xs;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  cursor: pointer;
-  opacity: 0.62;
-
-  &:hover,
-  &:focus-visible,
-  &--open {
-    opacity: 1;
-    color: $color-text-primary;
-  }
-
-  &:focus-visible {
-    @include focus-ring;
-  }
-
-  &__text {
-    @include mobile-only {
-      display: none;
-    }
-  }
-
-  @include mobile-only {
-    padding: 0 11px;
-  }
 }
 
 .playground-panel {
-  pointer-events: auto;
-  width: min(332px, 100%);
-  max-height: min(640px, calc(100dvh - 140px));
-  overflow-y: auto;
-  padding: 16px;
-  @include liquid-glass-elevated($radius-md);
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1910,9 +1775,11 @@ onUnmounted(() => {
   }
 
   &__title {
-    font-size: $font-size-sm;
+    font-size: $font-size-xs;
     font-weight: 600;
-    color: $color-text-primary;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: $color-text-muted;
   }
 
   &__header-actions {
@@ -2080,31 +1947,6 @@ onUnmounted(() => {
   &:hover {
     color: $color-text-primary;
     border-color: $color-border-hover;
-  }
-
-  &:focus-visible {
-    @include focus-ring;
-  }
-}
-
-.playground-close-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: $color-text-secondary;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition:
-    color $duration-fast $ease-out-expo,
-    background-color $duration-fast $ease-out-expo;
-
-  &:hover {
-    color: $color-text-primary;
-    background-color: var(--control-subtle-hover);
   }
 
   &:focus-visible {
@@ -2452,31 +2294,6 @@ onUnmounted(() => {
     line-height: 1.35;
     color: #fca5a5;
     word-break: break-word;
-  }
-}
-
-.playground-panel-enter-active,
-.playground-panel-leave-active {
-  transition:
-    opacity 200ms $ease-out-expo,
-    transform 220ms $ease-out-expo;
-}
-
-.playground-panel-enter-from,
-.playground-panel-leave-to {
-  opacity: 0;
-  transform: translate3d(0, 8px, 0) scale(0.97);
-}
-
-@include reduced-motion {
-  .playground-panel-enter-active,
-  .playground-panel-leave-active {
-    transition: opacity 140ms linear;
-  }
-
-  .playground-panel-enter-from,
-  .playground-panel-leave-to {
-    transform: none;
   }
 }
 </style>

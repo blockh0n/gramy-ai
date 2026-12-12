@@ -40,6 +40,18 @@ export const APP_ROUTES: RouteRecordRaw[] = [
     },
     children: [
       {
+        path: 'general',
+        name: ROUTE_NAMES.settingsGeneral,
+        component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
+        meta: {
+          layer: 'surface',
+          title: 'General',
+          showSidebarChrome: false,
+          parentRouteName: ROUTE_NAMES.settings,
+          settingsSurfaceKey: 'general',
+        },
+      },
+      {
         path: 'language',
         name: ROUTE_NAMES.settingsLanguage,
         component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
@@ -73,6 +85,42 @@ export const APP_ROUTES: RouteRecordRaw[] = [
           showSidebarChrome: false,
           parentRouteName: ROUTE_NAMES.settings,
           settingsSurfaceKey: 'appearance',
+        },
+      },
+      {
+        path: 'character',
+        name: ROUTE_NAMES.settingsCharacter,
+        component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
+        meta: {
+          layer: 'surface',
+          title: 'Character',
+          showSidebarChrome: false,
+          parentRouteName: ROUTE_NAMES.settings,
+          settingsSurfaceKey: 'character',
+        },
+      },
+      {
+        path: 'voice',
+        name: ROUTE_NAMES.settingsVoice,
+        component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
+        meta: {
+          layer: 'surface',
+          title: 'Voice',
+          showSidebarChrome: false,
+          parentRouteName: ROUTE_NAMES.settings,
+          settingsSurfaceKey: 'voice',
+        },
+      },
+      {
+        path: 'assistant',
+        name: ROUTE_NAMES.settingsAssistant,
+        component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
+        meta: {
+          layer: 'surface',
+          title: 'AI Assistant',
+          showSidebarChrome: false,
+          parentRouteName: ROUTE_NAMES.settings,
+          settingsSurfaceKey: 'assistant',
         },
       },
     ],

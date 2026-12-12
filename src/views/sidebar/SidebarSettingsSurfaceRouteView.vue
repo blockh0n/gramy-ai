@@ -1,52 +1,52 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import SettingsAppearanceSection from '@/components/settings/SettingsAppearanceSection.vue';
+import SettingsAssistantSection from '@/components/settings/SettingsAssistantSection.vue';
+import SettingsCharacterSection from '@/components/settings/SettingsCharacterSection.vue';
+import SettingsGeneralSection from '@/components/settings/SettingsGeneralSection.vue';
+import SettingsLanguageSection from '@/components/settings/SettingsLanguageSection.vue';
+import SettingsVoiceSection from '@/components/settings/SettingsVoiceSection.vue';
+import SubscriptionPlans from '@/components/settings/SubscriptionPlans.vue';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
-import type { SettingsSectionId } from '@/types/settings';
+import type { SettingsSurfaceKey } from '@/router/types';
 
 const route = useRoute();
-const { layout, conversations, appSettings, openSettingsModal } = useWorkspaceContext();
+const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
-const surfaceKey = computed(() => route.meta.settingsSurfaceKey ?? 'language');
+const surfaceKey = computed<SettingsSurfaceKey>(
+  () => route.meta.settingsSurfaceKey ?? 'language',
+);
 
-const surfaceMeta = computed<{
-  title: string;
-  currentValue: string;
-  description: string;
-  modalSection: SettingsSectionId;
-}>(() => {
-  switch (surfaceKey.value) {
-    case 'subscription':
-      return {
-        title: 'Subscription',
-        currentValue: `${appSettings.currentPlanMeta.value.name} (${appSettings.currentPlanMeta.value.priceMonthly}/mo)`,
-        description: appSettings.currentPlanMeta.value.tagline,
-        modalSection: 'subscription',
-      };
-    case 'appearance':
-      return {
-        title: 'Appearance',
-        currentValue: `${appSettings.settings.general.appearance} (${appSettings.resolvedTheme.value} active)`,
-        description: 'Controls the dark, light, or system Liquid Glass surface theme.',
-        modalSection: 'general',
-      };
-    default:
-      return {
-        title: 'Language',
-        currentValue: appSettings.settings.general.language,
-        description: 'Preferred language used across your companion workspace.',
-        modalSection: 'general',
-      };
-  }
-});
+const SURFACE_TITLES: Record<SettingsSurfaceKey, string> = {
+  general: 'General',
+  language: 'Language',
+  appearance: 'Appearance',
+  character: 'Character',
+  voice: 'Voice',
+  assistant: 'AI Assistant',
+  subscription: 'Subscription',
+};
+
+const surfaceTitle = computed(() => SURFACE_TITLES[surfaceKey.value]);
+
+watch(
+  surfaceKey,
+  (key) => {
+    if (key === 'assistant') {
+      void intelligence.refreshProviders();
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <section
     class="sidebar-surface-layer"
-    :aria-label="`${surfaceMeta.title} settings surface`"
+    :aria-label="`${surfaceTitle} settings surface`"
   >
     <header class="sidebar-surface-layer__header">
       <button
@@ -71,7 +71,7 @@ const surfaceMeta = computed<{
         </svg>
       </button>
 
-      <h3 class="sidebar-surface-layer__title">{{ surfaceMeta.title }}</h3>
+      <h3 class="sidebar-surface-layer__title">{{ surfaceTitle }}</h3>
 
       <button
         type="button"
@@ -97,19 +97,50 @@ const surfaceMeta = computed<{
     </header>
 
     <div class="sidebar-surface-layer__body">
-      <div class="sidebar-surface-layer__card">
-        <span class="sidebar-surface-layer__label">Current value</span>
-        <strong class="sidebar-surface-layer__value">{{ surfaceMeta.currentValue }}</strong>
-        <p class="sidebar-surface-layer__desc">{{ surfaceMeta.description }}</p>
-      </div>
+      <SettingsGeneralSection
+        v-if="surfaceKey === 'general'"
+        :settings="appSettings.settings"
+      />
 
-      <button
-        type="button"
-        class="sidebar-surface-layer__cta"
-        @click="openSettingsModal(surfaceMeta.modalSection)"
-      >
-        Edit in Settings dialog
-      </button>
+      <SettingsLanguageSection
+        v-else-if="surfaceKey === 'language'"
+        :settings="appSettings.settings"
+      />
+
+      <SettingsAppearanceSection
+        v-else-if="surfaceKey === 'appearance'"
+        :appearance="appSettings.settings.general.appearance"
+        :resolved-theme="appSettings.resolvedTheme.value"
+        @select-appearance="appSettings.setAppearance"
+      />
+
+      <SettingsCharacterSection
+        v-else-if="surfaceKey === 'character'"
+        :settings="appSettings.settings"
+      />
+
+      <SettingsVoiceSection
+        v-else-if="surfaceKey === 'voice'"
+        :settings="appSettings.settings"
+      />
+
+      <SettingsAssistantSection
+        v-else-if="surfaceKey === 'assistant'"
+        :settings="appSettings.settings"
+        :provider-catalog="intelligence.diagnostics.value.providerCatalog"
+        :provider-mode="intelligence.providerMode.value"
+        :context-overview="intelligence.diagnostics.value.currentContextOverview"
+        :latest-request-monitoring="intelligence.diagnostics.value.latestRequestMonitoring"
+        @select-backend-provider="intelligence.selectBackendProvider"
+        @select-backend-model="intelligence.selectBackendModel"
+        @refresh-providers="intelligence.refreshProviders"
+      />
+
+      <SubscriptionPlans
+        v-else-if="surfaceKey === 'subscription'"
+        :current-plan="appSettings.settings.subscription.currentPlan"
+        @select-plan="appSettings.selectSubscriptionPlan"
+      />
     </div>
   </section>
 </template>
@@ -178,64 +209,8 @@ const surfaceMeta = computed<{
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 14px 14px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  &__card {
-    padding: 14px;
-    border-radius: 12px;
-    border: 1px solid $color-border-subtle;
-    background-color: var(--control-subtle-bg);
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  &__label {
-    font-size: 0.6875rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: $color-text-muted;
-  }
-
-  &__value {
-    font-size: $font-size-sm;
-    font-weight: 600;
-    color: $color-text-primary;
-    text-transform: capitalize;
-  }
-
-  &__desc {
-    font-size: $font-size-xs;
-    line-height: 1.45;
-    color: $color-text-secondary;
-  }
-
-  &__cta {
-    min-height: 38px;
-    padding: 0 14px;
-    border-radius: 10px;
-    border: 1px solid $color-border-subtle;
-    background-color: var(--control-subtle-hover);
-    color: $color-text-primary;
-    font-size: $font-size-xs;
-    font-weight: 500;
-    cursor: pointer;
-    transition:
-      background-color $duration-fast $ease-out-expo,
-      border-color $duration-fast $ease-out-expo;
-
-    &:hover {
-      border-color: $color-border-hover;
-    }
-
-    &:focus-visible {
-      @include focus-ring;
-    }
+    padding: 16px 14px 24px;
+    overscroll-behavior: contain;
   }
 }
 </style>
