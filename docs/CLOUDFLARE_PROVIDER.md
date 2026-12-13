@@ -49,11 +49,12 @@ CLOUDFLARE_MODEL=google/gemini-3.8-flash
 
 | Variable | Required when `AI_PROVIDER=cloudflare` | Default | Purpose |
 | --- | --- | --- | --- |
-| `AI_PROVIDER` | Yes (`cloudflare`) | `gemini` | Selects the active backend provider (`gemini`, `cloudflare`, or `mock`). |
+| `AI_PROVIDER` | Yes (`cloudflare`) | `gemini` | Selects the active backend provider (`gemini`, `cloudflare`, `cloudflare-workers-ai`, or `mock`). |
 | `CLOUDFLARE_ACCOUNT_ID` | Yes | None | Cloudflare Account ID used in the unified REST API URL. |
 | `CLOUDFLARE_GATEWAY_ID` | Yes | None | Cloudflare AI Gateway slug sent via the `cf-aig-gateway-id` header. |
 | `CLOUDFLARE_API_TOKEN` | Yes | None | Server-only Bearer token sent in the `Authorization` header. |
 | `CLOUDFLARE_MODEL` | Optional | `google/gemini-3.8-flash` | Catalog model identifier sent in the Chat Completions request body. |
+| `CLOUDFLARE_THINKING_LEVEL` | Optional | Model default | Optional thinking level override validated against the model's catalog capabilities (`MINIMAL`, `LOW`, `MEDIUM`, `HIGH`). Leave unset for `google/gemini-3.8-flash`. |
 
 ## 5. Selecting Cloudflare as the Active Provider
 
@@ -71,14 +72,24 @@ CLOUDFLARE_MODEL=google/gemini-3.8-flash
 2. Ensure `GEMINI_API_KEY` is configured on the server.
 3. Restart the backend server and verify `GET /api/health` reports `activeProvider: "gemini"` and `model: "gemini-3.8-flash"`.
 
-## 7. Configuring Another Supported Cloudflare Model
+## 7. Supported Cloudflare AI Gateway Models
 
-Change `CLOUDFLARE_MODEL` in the server environment without modifying Companion Intelligence or Character Engine code, using the exact Cloudflare unified REST API model identifier (for example `google/gemini-2.5-flash` or another catalog model ID). Gramy AI passes `CLOUDFLARE_MODEL` verbatim without rewriting slugs.
+All Google AI models available in the standalone Google AI Studio provider are also registered under the Cloudflare AI Gateway provider in `shared/aiModelCatalog.ts` using your Cloudflare AI Gateway's stored Google AI Studio Provider Key (BYOK):
 
-Notes on structured JSON output across models:
+| Display Name | Internal Catalog ID | Gateway Model Identifier | Supported Thinking Levels | Default Thinking Level |
+| --- | --- | --- | --- | --- |
+| Gemini 3.8 Flash | `cloudflare-gemini-3-8-flash` | `google/gemini-3.8-flash` | Preserved existing config (none sent) | `null` |
+| Gemini 3.1 Flash-Lite | `cloudflare-gemini-3-1-flash-lite` | `google/gemini-3.1-flash-lite` | `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` | `LOW` |
+| Gemini 3.5 Flash-Lite | `cloudflare-gemini-3-5-flash-lite` | `google/gemini-3.5-flash-lite` | `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` | `LOW` |
+| Gemma 4 26B A4B Instruct | `cloudflare-gemma-4-26b-a4b-it` | `google/gemma-4-26b-a4b-it` | `MINIMAL`, `HIGH` | `MINIMAL` |
+| Gemma 4 31B IT | `cloudflare-gemma-4-31b-it` | `google/gemma-4-31b-it` | `MINIMAL`, `HIGH` | `MINIMAL` |
+
+Notes on structured JSON output and model capabilities:
+- `CloudflareAIProvider` reads capabilities directly from `shared/aiModelCatalog.ts` rather than a duplicate provider-only table.
 - `CloudflareAIProvider` always appends a JSON-only contract reminder to the system message and validates every reply through `shared/companionResponseContract.ts`.
-- `response_format: { "type": "json_object" }` is enabled only for explicitly configured models in `CLOUDFLARE_MODEL_CAPABILITIES` (currently `google/gemini-3.8-flash`), never guessed from provider prefixes.
-- Unlisted custom models omit `response_format` and rely on the system JSON contract plus shared validation and recovery.
+- `response_format: { "type": "json_object" }` is enabled only for catalog models whose capabilities declare `supportsJsonObjectMode: true` (and omitted for models without verified JSON mode support or unlisted custom models).
+- For models with configured thinking levels, `CloudflareAIProvider` sends `reasoning_effort` (`minimal`, `low`, `medium`, `high`). For `google/gemini-3.8-flash`, `reasoning_effort` is omitted to preserve its existing routing and payload behavior.
+- Diagnostics distinguish `requestedModel` (sent to Cloudflare AI Gateway) from `reportedModel` (returned in the Gateway/upstream JSON response, or `null` if omitted).
 
 ---
 

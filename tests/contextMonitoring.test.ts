@@ -189,11 +189,15 @@ function createCharacterHarness() {
 }
 
 test('1. Model context capabilities expose per-model verified/configured limits and never invent unknown values', () => {
-  assert.equal(AI_MODEL_CATALOG.length, 8);
+  assert.equal(AI_MODEL_CATALOG.length, 12);
 
   const geminiFlash = findCatalogModelById('google-gemini-3-8-flash');
   const gemma26b = findCatalogModelById('google-gemma-4-26b-a4b-it');
   const cfGemini = findCatalogModelById('cloudflare-gemini-3-8-flash');
+  const cfFlashLite31 = findCatalogModelById('cloudflare-gemini-3-1-flash-lite');
+  const cfFlashLite35 = findCatalogModelById('cloudflare-gemini-3-5-flash-lite');
+  const cfGemma26b = findCatalogModelById('cloudflare-gemma-4-26b-a4b-it');
+  const cfGemma31b = findCatalogModelById('cloudflare-gemma-4-31b-it');
   const workersGlm = findCatalogModelById('workers-ai-glm-4-7-flash');
   const workersGemma = findCatalogModelById('workers-ai-gemma-4-26b-a4b-it');
 
@@ -206,6 +210,14 @@ test('1. Model context capabilities expose per-model verified/configured limits 
   assert.equal(gemma26b?.contextCapabilities.capabilitySource, 'verified');
 
   assert.equal(cfGemini?.contextCapabilities.capabilitySource, 'configured');
+  assert.equal(cfFlashLite31?.contextCapabilities.contextWindowTokens, 1_048_576);
+  assert.equal(cfFlashLite31?.contextCapabilities.maxOutputTokens, 65_536);
+  assert.equal(cfFlashLite35?.contextCapabilities.contextWindowTokens, 1_048_576);
+  assert.equal(cfFlashLite35?.contextCapabilities.maxOutputTokens, 65_536);
+  assert.equal(cfGemma26b?.contextCapabilities.contextWindowTokens, 262_144);
+  assert.equal(cfGemma26b?.contextCapabilities.maxOutputTokens, 32_768);
+  assert.equal(cfGemma31b?.contextCapabilities.contextWindowTokens, 262_144);
+  assert.equal(cfGemma31b?.contextCapabilities.maxOutputTokens, 32_768);
 
   assert.equal(workersGlm?.contextCapabilities.contextWindowTokens, 131_072);
   assert.equal(workersGlm?.contextCapabilities.maxOutputTokens, 131_072);

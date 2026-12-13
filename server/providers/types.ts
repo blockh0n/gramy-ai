@@ -19,6 +19,8 @@ export interface ServerProviderStatus {
 
 export interface ServerProviderGenerationResult {
   model: string;
+  requestedModel?: string;
+  reportedModel?: string | null;
   response: CompanionApiNormalizedResponse;
   validationStatus?: ContractValidationStatus;
   validationNotes?: string[];

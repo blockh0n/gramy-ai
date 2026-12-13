@@ -60,6 +60,38 @@ export interface AIModelCatalogEntry {
   readonly contextCapabilities: AIModelContextCapabilities;
 }
 
+const GEMINI_FLASH_CONTEXT_SPEC = {
+  contextWindowTokens: 1_048_576,
+  maxOutputTokens: 65_536,
+  supportsUsageReporting: true,
+  tokenEstimationMode: 'provider',
+} as const;
+
+const GEMMA_4_CONTEXT_SPEC = {
+  contextWindowTokens: 262_144,
+  maxOutputTokens: 32_768,
+  supportsUsageReporting: true,
+  tokenEstimationMode: 'provider',
+} as const;
+
+const GEMINI_FLASH_LITE_THINKING_SPEC = {
+  thinkingStrategy: 'gemini-configured',
+  supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+  defaultThinkingLevel: 'LOW',
+} as const satisfies Pick<
+  AIModelCapabilities,
+  'thinkingStrategy' | 'supportedThinkingLevels' | 'defaultThinkingLevel'
+>;
+
+const GEMMA_4_THINKING_SPEC = {
+  thinkingStrategy: 'gemma-minimal',
+  supportedThinkingLevels: ['MINIMAL', 'HIGH'],
+  defaultThinkingLevel: 'MINIMAL',
+} as const satisfies Pick<
+  AIModelCapabilities,
+  'thinkingStrategy' | 'supportedThinkingLevels' | 'defaultThinkingLevel'
+>;
+
 export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
   // --- Google AI Studio ---
   {
@@ -82,10 +114,7 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       defaultThinkingLevel: 'LOW',
     },
     contextCapabilities: {
-      contextWindowTokens: 1_048_576,
-      maxOutputTokens: 65_536,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMINI_FLASH_CONTEXT_SPEC,
       capabilitySource: 'verified',
       capabilityNote:
         'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
@@ -108,15 +137,10 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsSystemInstruction: true,
       supportsStructuredJsonSchema: true,
       supportsJsonObjectMode: true,
-      thinkingStrategy: 'gemini-configured',
-      supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
-      defaultThinkingLevel: 'LOW',
+      ...GEMINI_FLASH_LITE_THINKING_SPEC,
     },
     contextCapabilities: {
-      contextWindowTokens: 1_048_576,
-      maxOutputTokens: 65_536,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMINI_FLASH_CONTEXT_SPEC,
       capabilitySource: 'verified',
       capabilityNote:
         'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
@@ -139,15 +163,10 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsSystemInstruction: true,
       supportsStructuredJsonSchema: true,
       supportsJsonObjectMode: true,
-      thinkingStrategy: 'gemini-configured',
-      supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
-      defaultThinkingLevel: 'LOW',
+      ...GEMINI_FLASH_LITE_THINKING_SPEC,
     },
     contextCapabilities: {
-      contextWindowTokens: 1_048_576,
-      maxOutputTokens: 65_536,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMINI_FLASH_CONTEXT_SPEC,
       capabilitySource: 'verified',
       capabilityNote:
         'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
@@ -169,15 +188,10 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsSystemInstruction: true,
       supportsStructuredJsonSchema: true,
       supportsJsonObjectMode: true,
-      thinkingStrategy: 'gemma-minimal',
-      supportedThinkingLevels: ['MINIMAL', 'HIGH'],
-      defaultThinkingLevel: 'MINIMAL',
+      ...GEMMA_4_THINKING_SPEC,
     },
     contextCapabilities: {
-      contextWindowTokens: 262_144,
-      maxOutputTokens: 32_768,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMMA_4_CONTEXT_SPEC,
       capabilitySource: 'verified',
       capabilityNote:
         'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
@@ -199,15 +213,10 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       supportsSystemInstruction: true,
       supportsStructuredJsonSchema: true,
       supportsJsonObjectMode: true,
-      thinkingStrategy: 'gemma-minimal',
-      supportedThinkingLevels: ['MINIMAL', 'HIGH'],
-      defaultThinkingLevel: 'MINIMAL',
+      ...GEMMA_4_THINKING_SPEC,
     },
     contextCapabilities: {
-      contextWindowTokens: 262_144,
-      maxOutputTokens: 32_768,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMMA_4_CONTEXT_SPEC,
       capabilitySource: 'verified',
       capabilityNote:
         'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
@@ -233,13 +242,118 @@ export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
       defaultThinkingLevel: null,
     },
     contextCapabilities: {
-      contextWindowTokens: 1_048_576,
-      maxOutputTokens: 65_536,
-      supportsUsageReporting: true,
-      tokenEstimationMode: 'provider',
+      ...GEMINI_FLASH_CONTEXT_SPEC,
       capabilitySource: 'configured',
       capabilityNote:
         'Configured from upstream Gemini 3.8 Flash specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
+    },
+  },
+  {
+    id: 'cloudflare-gemini-3-1-flash-lite',
+    providerId: 'cloudflare',
+    displayName: 'Gemini 3.1 Flash-Lite',
+    apiModelId: 'google/gemini-3.1-flash-lite',
+    description:
+      'Cost-efficient Gemini Lite model routed through Cloudflare AI Gateway using Google AI Studio BYOK.',
+    quota: {
+      freeTierNote:
+        'Informational only: Routes through Cloudflare AI Gateway using your stored Google AI Studio Provider Key (BYOK); quotas follow your Google AI Studio project.',
+      observedLimitsNote:
+        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels (default LOW) plus JSON object mode.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      ...GEMINI_FLASH_LITE_THINKING_SPEC,
+    },
+    contextCapabilities: {
+      ...GEMINI_FLASH_CONTEXT_SPEC,
+      capabilitySource: 'configured',
+      capabilityNote:
+        'Configured from upstream Gemini 3.1 Flash-Lite specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
+    },
+  },
+  {
+    id: 'cloudflare-gemini-3-5-flash-lite',
+    providerId: 'cloudflare',
+    displayName: 'Gemini 3.5 Flash-Lite',
+    apiModelId: 'google/gemini-3.5-flash-lite',
+    description:
+      'High-speed lightweight Gemini model routed through Cloudflare AI Gateway using Google AI Studio BYOK.',
+    quota: {
+      freeTierNote:
+        'Informational only: Routes through Cloudflare AI Gateway using your stored Google AI Studio Provider Key (BYOK); quotas follow your Google AI Studio project.',
+      observedLimitsNote:
+        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels (default LOW) plus JSON object mode.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      ...GEMINI_FLASH_LITE_THINKING_SPEC,
+    },
+    contextCapabilities: {
+      ...GEMINI_FLASH_CONTEXT_SPEC,
+      capabilitySource: 'configured',
+      capabilityNote:
+        'Configured from upstream Gemini 3.5 Flash-Lite specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
+    },
+  },
+  {
+    id: 'cloudflare-gemma-4-26b-a4b-it',
+    providerId: 'cloudflare',
+    displayName: 'Gemma 4 26B A4B Instruct',
+    apiModelId: 'google/gemma-4-26b-a4b-it',
+    description:
+      'Open-weight Gemma 4 26B instruction model routed through Cloudflare AI Gateway using Google AI Studio BYOK.',
+    quota: {
+      freeTierNote:
+        'Informational only: Routes through Cloudflare AI Gateway using your stored Google AI Studio Provider Key (BYOK); quotas follow your Google AI Studio project.',
+      observedLimitsNote:
+        'Observed limits (informational, not guaranteed): Supports MINIMAL and HIGH thinking only (default MINIMAL; LOW/MEDIUM rejected).',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      ...GEMMA_4_THINKING_SPEC,
+    },
+    contextCapabilities: {
+      ...GEMMA_4_CONTEXT_SPEC,
+      capabilitySource: 'configured',
+      capabilityNote:
+        'Configured from upstream Gemma 4 26B A4B Instruct specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
+    },
+  },
+  {
+    id: 'cloudflare-gemma-4-31b-it',
+    providerId: 'cloudflare',
+    displayName: 'Gemma 4 31B IT',
+    apiModelId: 'google/gemma-4-31b-it',
+    description:
+      'Larger open-weight Gemma 4 31B instruction model routed through Cloudflare AI Gateway using Google AI Studio BYOK.',
+    quota: {
+      freeTierNote:
+        'Informational only: Routes through Cloudflare AI Gateway using your stored Google AI Studio Provider Key (BYOK); subject to upstream model capacity.',
+      observedLimitsNote:
+        'Observed limits (informational, not guaranteed): Supports MINIMAL and HIGH thinking only (default MINIMAL; LOW/MEDIUM rejected); may experience transient 503 capacity spikes.',
+      isInformationalOnly: true,
+    },
+    capabilities: {
+      supportsSystemInstruction: true,
+      supportsStructuredJsonSchema: false,
+      supportsJsonObjectMode: true,
+      ...GEMMA_4_THINKING_SPEC,
+    },
+    contextCapabilities: {
+      ...GEMMA_4_CONTEXT_SPEC,
+      capabilitySource: 'configured',
+      capabilityNote:
+        'Configured from upstream Gemma 4 31B IT specs routed via Cloudflare AI Gateway; provider usage depends on gateway passthrough.',
     },
   },
   // --- Cloudflare Workers AI ---
@@ -472,3 +586,74 @@ export function resolveModelContextCapabilities(
       : 'Active model is not selected or its context capabilities are unknown.',
   });
 }
+
+export interface ModelThinkingLevelValidationResult {
+  readonly ok: boolean;
+  readonly thinkingLevel: ModelThinkingLevel | null;
+  readonly error: string | null;
+}
+
+/**
+ * Validates an optional thinking-level configuration strictly against a model's catalog capabilities.
+ * Never silently accepts an unsupported thinking level.
+ */
+export function validateModelThinkingLevel(
+  capabilities: AIModelCapabilities,
+  requestedLevel: string | null | undefined,
+  modelLabel?: string,
+): ModelThinkingLevelValidationResult {
+  const trimmed = (requestedLevel ?? '').trim();
+  const supported = capabilities.supportedThinkingLevels;
+  const suffix = modelLabel ? ` for ${modelLabel}` : '';
+
+  if (capabilities.thinkingStrategy === 'none' || !supported || supported.length === 0) {
+    if (!trimmed) {
+      return { ok: true, thinkingLevel: null, error: null };
+    }
+    return {
+      ok: false,
+      thinkingLevel: null,
+      error: `Thinking level "${trimmed}" is not supported${suffix}.`,
+    };
+  }
+
+  const defaultLevel = capabilities.defaultThinkingLevel ?? supported[0] ?? null;
+  if (!trimmed) {
+    return { ok: true, thinkingLevel: defaultLevel, error: null };
+  }
+
+  const normalized = trimmed.toUpperCase();
+  if ((supported as readonly string[]).includes(normalized)) {
+    return {
+      ok: true,
+      thinkingLevel: normalized as ModelThinkingLevel,
+      error: null,
+    };
+  }
+
+  return {
+    ok: false,
+    thinkingLevel: defaultLevel,
+    error: `Thinking level "${trimmed}" is not supported${suffix}. Supported levels: ${supported.join(', ')}.`,
+  };
+}
+
+/**
+ * Resolves the effective thinking level for a model from its catalog capabilities and an optional
+ * configured preference, ensuring the result is always either null (when thinking is disabled)
+ * or one of the model's supported thinking levels.
+ */
+export function resolveEffectiveModelThinkingLevel(
+  capabilities: AIModelCapabilities,
+  configuredLevel?: ModelThinkingLevel | null,
+): ModelThinkingLevel | null {
+  const supported = capabilities.supportedThinkingLevels;
+  if (capabilities.thinkingStrategy === 'none' || !supported || supported.length === 0) {
+    return null;
+  }
+  if (configuredLevel && supported.includes(configuredLevel)) {
+    return configuredLevel;
+  }
+  return capabilities.defaultThinkingLevel ?? supported[0] ?? null;
+}
+

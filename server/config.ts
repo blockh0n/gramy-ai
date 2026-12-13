@@ -1,3 +1,8 @@
+import {
+  findCatalogModelByApiId,
+  validateModelThinkingLevel,
+  type ModelThinkingLevel,
+} from '../shared/aiModelCatalog.ts';
 import type { BackendProviderId } from '../shared/companionApi.ts';
 
 /**
@@ -69,6 +74,7 @@ export interface ServerConfig {
   cloudflareApiToken: string | null;
   cloudflareGatewayId: string | null;
   cloudflareModel: string;
+  cloudflareThinkingLevel: ModelThinkingLevel | null;
   cloudflareConfigError: string | null;
   cloudflareWorkersAiModel: string;
   cloudflareWorkersAiConfigError: string | null;
@@ -112,6 +118,7 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
   apiToken: string | null;
   gatewayId: string | null;
   model: string;
+  thinkingLevel: ModelThinkingLevel | null;
   error: string | null;
   workersAiModel: string;
   workersAiError: string | null;
@@ -122,6 +129,7 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
 
   const rawModel = (env.CLOUDFLARE_MODEL ?? '').trim();
   const model = rawModel || DEFAULT_CLOUDFLARE_MODEL;
+  const rawThinkingLevel = (env.CLOUDFLARE_THINKING_LEVEL ?? '').trim();
 
   const rawWorkersAiModel = (env.CLOUDFLARE_WORKERS_AI_MODEL ?? '').trim();
   const workersAiModel = rawWorkersAiModel || DEFAULT_CLOUDFLARE_WORKERS_AI_MODEL;
@@ -140,6 +148,28 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
   if (!isSafeCloudflareModelId(model)) {
     gatewayErrors.push(`Configured CLOUDFLARE_MODEL "${rawModel}" contains unsupported characters.`);
   }
+
+  let thinkingLevel: ModelThinkingLevel | null = null;
+  if (rawThinkingLevel) {
+    const catalogEntry = findCatalogModelByApiId('cloudflare', model);
+    if (catalogEntry) {
+      const validation = validateModelThinkingLevel(
+        catalogEntry.capabilities,
+        rawThinkingLevel,
+        catalogEntry.apiModelId,
+      );
+      if (!validation.ok) {
+        gatewayErrors.push(`Configured CLOUDFLARE_THINKING_LEVEL: ${validation.error}`);
+      } else {
+        thinkingLevel = validation.thinkingLevel;
+      }
+    } else {
+      gatewayErrors.push(
+        `Configured CLOUDFLARE_THINKING_LEVEL "${rawThinkingLevel}" is not supported for uncatalogued Cloudflare model "${model}".`,
+      );
+    }
+  }
+
   if (!isSafeCloudflareModelId(workersAiModel)) {
     workersAiErrors.push(
       `Configured CLOUDFLARE_WORKERS_AI_MODEL "${rawWorkersAiModel}" contains unsupported characters.`,
@@ -151,6 +181,7 @@ function resolveCloudflareConfig(env: NodeJS.ProcessEnv): {
     apiToken,
     gatewayId,
     model,
+    thinkingLevel,
     error: gatewayErrors.length > 0 ? gatewayErrors.join(' ') : null,
     workersAiModel,
     workersAiError: workersAiErrors.length > 0 ? workersAiErrors.join(' ') : null,
@@ -296,6 +327,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     cloudflareApiToken: cloudflare.apiToken,
     cloudflareGatewayId: cloudflare.gatewayId,
     cloudflareModel: cloudflare.model,
+    cloudflareThinkingLevel: cloudflare.thinkingLevel,
     cloudflareConfigError: cloudflare.error,
     cloudflareWorkersAiModel: cloudflare.workersAiModel,
     cloudflareWorkersAiConfigError: cloudflare.workersAiError,

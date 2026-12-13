@@ -46,6 +46,12 @@ function logSanitizedRequestDiagnostics(diagnostics: CompanionRequestDiagnostics
     conversationId: diagnostics.conversationId,
     provider: diagnostics.provider,
     model: diagnostics.model,
+    ...(diagnostics.requestedModel !== undefined
+      ? { requestedModel: diagnostics.requestedModel }
+      : {}),
+    ...(diagnostics.reportedModel !== undefined
+      ? { reportedModel: diagnostics.reportedModel }
+      : {}),
     status: diagnostics.errorCode
       ? diagnostics.cancellationReason
         ? 'cancelled'
@@ -236,6 +242,8 @@ export class CompanionAIService {
 
     const finalizeDiagnostics = (fields: {
       model?: string | null;
+      requestedModel?: string | null;
+      reportedModel?: string | null;
       httpStatus: number;
       errorCode: string | null;
       cancellationReason: RequestCancellationReason | null;
@@ -248,6 +256,12 @@ export class CompanionAIService {
         conversationId: payload.conversationId,
         provider: provider.id,
         model: fields.model ?? initialModel,
+        ...(fields.requestedModel !== undefined
+          ? { requestedModel: fields.requestedModel }
+          : {}),
+        ...(fields.reportedModel !== undefined
+          ? { reportedModel: fields.reportedModel }
+          : {}),
         requestStartedAt,
         providerStartedAt,
         providerCompletedAt,
@@ -293,14 +307,24 @@ export class CompanionAIService {
 
     try {
       providerStartedAt = new Date().toISOString();
-      const { model, response, validationStatus, validationNotes, usage, monitoringMeta } =
-        await provider.generateResponse(payload, controller.signal);
+      const {
+        model,
+        requestedModel,
+        reportedModel,
+        response,
+        validationStatus,
+        validationNotes,
+        usage,
+        monitoringMeta,
+      } = await provider.generateResponse(payload, controller.signal);
       providerCompletedAt = new Date().toISOString();
 
       if (externalSignal?.aborted) {
         const reason = options.externalAbortReason?.() ?? 'aborted';
         const diagnostics = finalizeDiagnostics({
           model,
+          ...(requestedModel !== undefined ? { requestedModel } : {}),
+          ...(reportedModel !== undefined ? { reportedModel } : {}),
           httpStatus: 499,
           errorCode: 'CANCELLED',
           cancellationReason: reason,
@@ -365,6 +389,8 @@ export class CompanionAIService {
 
       const diagnostics = finalizeDiagnostics({
         model,
+        ...(requestedModel !== undefined ? { requestedModel } : {}),
+        ...(reportedModel !== undefined ? { reportedModel } : {}),
         httpStatus: 200,
         errorCode: null,
         cancellationReason: null,
@@ -377,6 +403,8 @@ export class CompanionAIService {
         conversationId: payload.conversationId,
         provider: provider.id,
         model,
+        ...(requestedModel !== undefined ? { requestedModel } : {}),
+        ...(reportedModel !== undefined ? { reportedModel } : {}),
         response,
         ...(validationStatus ? { validationStatus } : {}),
         ...(validationNotes && validationNotes.length > 0 ? { validationNotes } : {}),

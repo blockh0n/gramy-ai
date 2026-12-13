@@ -1223,6 +1223,15 @@ onUnmounted(() => {
                 {{ cloudflareDiagSnapshot.configuredModel }}
               </span>
             </div>
+            <div
+              v-if="cloudflareDiagSnapshot.configuredThinkingLevel"
+              class="playground-provider-summary__row"
+            >
+              <span>{{ t('playground.cloudflare.thinkingLevel') }}</span>
+              <span class="playground-diag-row__mono">
+                {{ cloudflareDiagSnapshot.configuredThinkingLevel }}
+              </span>
+            </div>
             <div class="playground-provider-summary__row">
               <span>{{ t('playground.cloudflare.localConfig') }}</span>
               <span
@@ -1274,6 +1283,27 @@ onUnmounted(() => {
                     · {{ cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode }}</template
                   >
                   ({{ cloudflareDiagSnapshot.lastRequest.durationMs }}ms)
+                </span>
+              </div>
+              <div
+                v-if="cloudflareDiagSnapshot.lastRequest.requestedModel"
+                class="playground-provider-summary__row"
+              >
+                <span>{{ t('playground.cloudflare.requestedModel') }}</span>
+                <span class="playground-diag-row__mono">
+                  {{ cloudflareDiagSnapshot.lastRequest.requestedModel }}
+                </span>
+              </div>
+              <div
+                v-if="cloudflareDiagSnapshot.lastRequest.reportedModel !== undefined"
+                class="playground-provider-summary__row"
+              >
+                <span>{{ t('playground.cloudflare.reportedModel') }}</span>
+                <span class="playground-diag-row__mono">
+                  {{
+                    cloudflareDiagSnapshot.lastRequest.reportedModel ??
+                    t('playground.cloudflare.notReported')
+                  }}
                 </span>
               </div>
               <div

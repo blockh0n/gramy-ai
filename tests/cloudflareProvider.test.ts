@@ -7,6 +7,9 @@ import { DEFAULT_CLOUDFLARE_MODEL, loadServerConfig } from '../server/config.ts'
 import { apiErrorMiddleware } from '../server/errors.ts';
 import {
   CloudflareAIProvider,
+  getCloudflareModelCapabilities,
+  resolveEffectiveCloudflareThinkingLevel,
+  validateCloudflareThinkingLevel,
   type CloudflareProviderConfig,
   type FetchLike,
 } from '../server/providers/cloudflareProvider.ts';
@@ -563,4 +566,240 @@ test('Express API serves /api/health and /api/companion/respond with CloudflareA
     assert.equal(json.usage?.outputTokens, 34);
     assert.equal(json.usage?.totalTokens, 274);
   });
+});
+
+// --- Expanded Cloudflare AI Gateway Model Catalog & Thinking Level Tests ---
+
+test('loadServerConfig and catalog helpers validate Cloudflare model-specific thinking levels without silent invalid fallback', () => {
+  // Gemini 3.1 Flash-Lite supports MINIMAL, LOW (default), MEDIUM, HIGH
+  assert.equal(resolveEffectiveCloudflareThinkingLevel('google/gemini-3.1-flash-lite'), 'LOW');
+  for (const level of ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'] as const) {
+    const res = validateCloudflareThinkingLevel('google/gemini-3.1-flash-lite', level);
+    assert.equal(res.ok, true, `3.1 Flash-Lite should accept ${level}`);
+    assert.equal(res.thinkingLevel, level);
+  }
+  assert.equal(
+    validateCloudflareThinkingLevel('google/gemini-3.1-flash-lite', 'EXTREME').ok,
+    false,
+  );
+
+  // Gemini 3.5 Flash-Lite supports MINIMAL, LOW (default), MEDIUM, HIGH
+  assert.equal(resolveEffectiveCloudflareThinkingLevel('google/gemini-3.5-flash-lite'), 'LOW');
+  assert.equal(
+    validateCloudflareThinkingLevel('google/gemini-3.5-flash-lite', 'MEDIUM').ok,
+    true,
+  );
+
+  // Gemini 3.8 Flash preserves existing Cloudflare configuration (no thinking level)
+  assert.equal(resolveEffectiveCloudflareThinkingLevel('google/gemini-3.8-flash'), null);
+  assert.equal(resolveEffectiveCloudflareThinkingLevel('google/gemini-3.8-flash', 'LOW'), null);
+  const flash38Reject = validateCloudflareThinkingLevel('google/gemini-3.8-flash', 'LOW');
+  assert.equal(flash38Reject.ok, false);
+  assert.ok(flash38Reject.error);
+
+  // Gemma 4 26B & 31B support only MINIMAL (default) and HIGH
+  for (const gemmaModel of [
+    'google/gemma-4-26b-a4b-it',
+    'google/gemma-4-31b-it',
+  ]) {
+    assert.equal(resolveEffectiveCloudflareThinkingLevel(gemmaModel), 'MINIMAL');
+    assert.equal(validateCloudflareThinkingLevel(gemmaModel, 'MINIMAL').ok, true);
+    assert.equal(validateCloudflareThinkingLevel(gemmaModel, 'HIGH').ok, true);
+    assert.equal(validateCloudflareThinkingLevel(gemmaModel, 'LOW').ok, false);
+    assert.equal(validateCloudflareThinkingLevel(gemmaModel, 'MEDIUM').ok, false);
+    assert.equal(getCloudflareModelCapabilities(gemmaModel).supportsJsonObjectMode, true);
+  }
+
+  // Startup env validation rejects unsupported CLOUDFLARE_THINKING_LEVEL explicitly
+  const validGemmaCfg = loadServerConfig({
+    AI_PROVIDER: 'cloudflare',
+    CLOUDFLARE_ACCOUNT_ID: 'acct_99',
+    CLOUDFLARE_API_TOKEN: 'cf-token-abc',
+    CLOUDFLARE_GATEWAY_ID: 'my-gateway',
+    CLOUDFLARE_MODEL: 'google/gemma-4-26b-a4b-it',
+    CLOUDFLARE_THINKING_LEVEL: 'HIGH',
+  });
+  assert.equal(validGemmaCfg.cloudflareConfigError, null);
+  assert.equal(validGemmaCfg.cloudflareThinkingLevel, 'HIGH');
+
+  const invalidGemmaCfg = loadServerConfig({
+    AI_PROVIDER: 'cloudflare',
+    CLOUDFLARE_ACCOUNT_ID: 'acct_99',
+    CLOUDFLARE_API_TOKEN: 'cf-token-abc',
+    CLOUDFLARE_GATEWAY_ID: 'my-gateway',
+    CLOUDFLARE_MODEL: 'google/gemma-4-26b-a4b-it',
+    CLOUDFLARE_THINKING_LEVEL: 'LOW',
+  });
+  assert.ok(invalidGemmaCfg.cloudflareConfigError?.includes('CLOUDFLARE_THINKING_LEVEL'));
+  assert.equal(invalidGemmaCfg.cloudflareThinkingLevel, null);
+
+  const invalidFlash38Cfg = loadServerConfig({
+    AI_PROVIDER: 'cloudflare',
+    CLOUDFLARE_ACCOUNT_ID: 'acct_99',
+    CLOUDFLARE_API_TOKEN: 'cf-token-abc',
+    CLOUDFLARE_GATEWAY_ID: 'my-gateway',
+    CLOUDFLARE_MODEL: 'google/gemini-3.8-flash',
+    CLOUDFLARE_THINKING_LEVEL: 'LOW',
+  });
+  assert.ok(invalidFlash38Cfg.cloudflareConfigError?.includes('CLOUDFLARE_THINKING_LEVEL'));
+});
+
+test('CloudflareAIProvider routes all 5 Google models with exact Gateway IDs, BYOK headers, and model-specific reasoning_effort', async () => {
+  const captured: Array<{
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+  }> = [];
+
+  const mockFetch: FetchLike = async (input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    captured.push({
+      url: String(input),
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      body,
+    });
+    return jsonResponse({
+      model: String(body.model),
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              message: `Reply from ${String(body.model)}`,
+              conversationalIntent: { type: 'answering' },
+            }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+    });
+  };
+
+  const provider = new CloudflareAIProvider(buildValidConfig(), mockFetch);
+
+  const cases: Array<{
+    gatewayModelId: string;
+    expectedReasoningEffort: string | undefined;
+    expectedThinkingLevel: string | null;
+  }> = [
+    {
+      gatewayModelId: 'google/gemini-3.8-flash',
+      expectedReasoningEffort: undefined,
+      expectedThinkingLevel: null,
+    },
+    {
+      gatewayModelId: 'google/gemini-3.1-flash-lite',
+      expectedReasoningEffort: 'low',
+      expectedThinkingLevel: 'LOW',
+    },
+    {
+      gatewayModelId: 'google/gemini-3.5-flash-lite',
+      expectedReasoningEffort: 'low',
+      expectedThinkingLevel: 'LOW',
+    },
+    {
+      gatewayModelId: 'google/gemma-4-26b-a4b-it',
+      expectedReasoningEffort: 'minimal',
+      expectedThinkingLevel: 'MINIMAL',
+    },
+    {
+      gatewayModelId: 'google/gemma-4-31b-it',
+      expectedReasoningEffort: 'minimal',
+      expectedThinkingLevel: 'MINIMAL',
+    },
+  ];
+
+  for (let i = 0; i < cases.length; i += 1) {
+    const item = cases[i];
+    provider.setModel(item.gatewayModelId);
+    const result = await provider.generateResponse(buildValidPayload({ requestId: `req-cf-all-${i}` }));
+
+    const req = captured[i];
+    assert.equal(
+      req.url,
+      'https://api.cloudflare.com/client/v4/accounts/acct-123456/ai/v1/chat/completions',
+    );
+    assert.equal(req.headers.Authorization, 'Bearer cf-secret-token-never-expose');
+    assert.equal(req.headers['cf-aig-gateway-id'], 'gramy-gw');
+    // Must never send standalone Google API key headers to Cloudflare AI Gateway
+    assert.equal('x-goog-api-key' in req.headers, false);
+    assert.equal(req.body.model, item.gatewayModelId);
+    assert.deepEqual(req.body.response_format, { type: 'json_object' });
+    if (item.expectedReasoningEffort === undefined) {
+      assert.equal('reasoning_effort' in req.body, false, `${item.gatewayModelId} must omit reasoning_effort`);
+    } else {
+      assert.equal(req.body.reasoning_effort, item.expectedReasoningEffort);
+    }
+
+    assert.equal(result.model, item.gatewayModelId);
+    assert.equal(result.requestedModel, item.gatewayModelId);
+    assert.equal(result.reportedModel, item.gatewayModelId);
+    assert.equal(result.usage?.thinkingLevel, item.expectedThinkingLevel);
+    assert.equal(result.usage?.requestedModel, item.gatewayModelId);
+    assert.equal(result.usage?.reportedModel, item.gatewayModelId);
+  }
+});
+
+test('CloudflareAIProvider and CompanionAIService distinguish requestedModel from reportedModel on Gateway rerouting or omission', async () => {
+  // 1. Gateway routes/falls back to a different model than requested
+  const reroutedProvider = new CloudflareAIProvider(
+    buildValidConfig({ cloudflareModel: 'google/gemini-3.1-flash-lite' }),
+    async () =>
+      jsonResponse({
+        model: 'google/gemini-3.5-flash-lite',
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                message: 'Handled by another upstream destination.',
+                conversationalIntent: { type: 'answering' },
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 50, completion_tokens: 12, total_tokens: 62 },
+      }),
+  );
+
+  const stubRegistry = {
+    getActiveProviderId: () => 'cloudflare' as const,
+    getActiveProvider: () => reroutedProvider,
+    getActiveProviderStatus: () => reroutedProvider.getStatus(),
+  } as unknown as ProviderRegistry;
+  const aiService = new CompanionAIService(stubRegistry, 10_000);
+
+  const response = await aiService.respond(buildValidPayload(), undefined, { logDiagnostics: false });
+  assert.equal(response.requestedModel, 'google/gemini-3.1-flash-lite');
+  assert.equal(response.reportedModel, 'google/gemini-3.5-flash-lite');
+  assert.equal(response.model, 'google/gemini-3.5-flash-lite');
+  assert.equal(response.diagnostics?.requestedModel, 'google/gemini-3.1-flash-lite');
+  assert.equal(response.diagnostics?.reportedModel, 'google/gemini-3.5-flash-lite');
+  assert.equal(response.usage?.requestedModel, 'google/gemini-3.1-flash-lite');
+  assert.equal(response.usage?.reportedModel, 'google/gemini-3.5-flash-lite');
+
+  const diag = reroutedProvider.getDiagnostics();
+  assert.equal(diag.configuredModel, 'google/gemini-3.1-flash-lite');
+  assert.equal(diag.configuredModelId, 'cloudflare-gemini-3-1-flash-lite');
+  assert.equal(diag.configuredThinkingLevel, 'LOW');
+  assert.equal(diag.lastRequest?.requestedModel, 'google/gemini-3.1-flash-lite');
+  assert.equal(diag.lastRequest?.reportedModel, 'google/gemini-3.5-flash-lite');
+
+  // 2. Gateway omits `model` in response -> reportedModel stays null (never fabricated as requestedModel)
+  const omittedModelProvider = new CloudflareAIProvider(
+    buildValidConfig({ cloudflareModel: 'google/gemma-4-31b-it' }),
+    async () =>
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ message: 'Response without model field.' }),
+            },
+          },
+        ],
+      }),
+  );
+  const omittedResult = await omittedModelProvider.generateResponse(buildValidPayload());
+  assert.equal(omittedResult.requestedModel, 'google/gemma-4-31b-it');
+  assert.equal(omittedResult.reportedModel, null);
+  assert.equal(omittedResult.model, 'google/gemma-4-31b-it');
+  assert.equal(omittedModelProvider.getDiagnostics().lastRequest?.reportedModel, null);
 });

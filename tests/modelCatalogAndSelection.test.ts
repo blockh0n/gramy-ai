@@ -106,7 +106,12 @@ async function startTestServer(
 }
 
 test('1. Centralized AI Model Catalog defines exact scoped models, IDs, and informational quota metadata', () => {
-  assert.equal(AI_MODEL_CATALOG.length, 8);
+  assert.equal(AI_MODEL_CATALOG.length, 12);
+  assert.equal(
+    new Set(AI_MODEL_CATALOG.map((m) => m.id)).size,
+    AI_MODEL_CATALOG.length,
+    'All internal catalog model IDs must be unique',
+  );
 
   const googleModels = getCatalogModelsForProvider('gemini');
   assert.deepEqual(
@@ -159,12 +164,44 @@ test('1. Centralized AI Model Catalog defines exact scoped models, IDs, and info
       id: m.id,
       displayName: m.displayName,
       apiModelId: m.apiModelId,
+      defaultThinkingLevel: m.capabilities.defaultThinkingLevel,
+      supportedThinkingLevels: m.capabilities.supportedThinkingLevels ?? [],
     })),
     [
       {
         id: 'cloudflare-gemini-3-8-flash',
         displayName: 'Gemini 3.8 Flash',
         apiModelId: 'google/gemini-3.8-flash',
+        defaultThinkingLevel: null,
+        supportedThinkingLevels: [],
+      },
+      {
+        id: 'cloudflare-gemini-3-1-flash-lite',
+        displayName: 'Gemini 3.1 Flash-Lite',
+        apiModelId: 'google/gemini-3.1-flash-lite',
+        defaultThinkingLevel: 'LOW',
+        supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+      },
+      {
+        id: 'cloudflare-gemini-3-5-flash-lite',
+        displayName: 'Gemini 3.5 Flash-Lite',
+        apiModelId: 'google/gemini-3.5-flash-lite',
+        defaultThinkingLevel: 'LOW',
+        supportedThinkingLevels: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'],
+      },
+      {
+        id: 'cloudflare-gemma-4-26b-a4b-it',
+        displayName: 'Gemma 4 26B A4B Instruct',
+        apiModelId: 'google/gemma-4-26b-a4b-it',
+        defaultThinkingLevel: 'MINIMAL',
+        supportedThinkingLevels: ['MINIMAL', 'HIGH'],
+      },
+      {
+        id: 'cloudflare-gemma-4-31b-it',
+        displayName: 'Gemma 4 31B IT',
+        apiModelId: 'google/gemma-4-31b-it',
+        defaultThinkingLevel: 'MINIMAL',
+        supportedThinkingLevels: ['MINIMAL', 'HIGH'],
       },
     ],
   );
@@ -173,8 +210,14 @@ test('1. Centralized AI Model Catalog defines exact scoped models, IDs, and info
 
   // Cross-provider scoping check
   assert.equal(resolveCatalogModelForProvider('gemini', 'google/gemini-3.8-flash'), null);
+  assert.equal(
+    resolveCatalogModelForProvider('gemini', 'google/gemini-3.1-flash-lite'),
+    null,
+  );
   assert.equal(resolveCatalogModelForProvider('cloudflare', 'gemma-4-26b-a4b-it'), null);
+  assert.equal(resolveCatalogModelForProvider('cloudflare', 'google-gemma-4-26b-a4b-it'), null);
   assert.ok(findCatalogModelByApiId('gemini', 'gemma-4-26b-a4b-it'));
+  assert.ok(findCatalogModelByApiId('cloudflare', 'google/gemma-4-26b-a4b-it'));
 });
 
 test('2 & 3 & 5. Runtime model switching, provider-model compatibility validation, and error preservation', async () => {
@@ -201,7 +244,7 @@ test('2 & 3 & 5. Runtime model switching, provider-model compatibility validatio
     );
     const mockProvider = initialProviders.providers.find((p) => p.id === 'mock');
     assert.equal(googleProvider?.models.length, 5);
-    assert.equal(cfProvider?.models.length, 1);
+    assert.equal(cfProvider?.models.length, 5);
     assert.equal(workersAiProvider?.models.length, 2);
     assert.equal(mockProvider?.models.length, 0);
 
@@ -285,6 +328,93 @@ test('2 & 3 & 5. Runtime model switching, provider-model compatibility validatio
     assert.equal(toCf.activeProvider, 'cloudflare');
     assert.equal(toCf.activeModelId, 'cloudflare-gemini-3-8-flash');
     assert.equal(toCf.model, 'google/gemini-3.8-flash');
+
+    // Runtime switching across all 5 Cloudflare AI Gateway models
+    const expectedCfModels: Array<{
+      id: string;
+      apiModelId: string;
+      displayName: string;
+      thinkingLevel: string | null;
+    }> = [
+      {
+        id: 'cloudflare-gemini-3-1-flash-lite',
+        apiModelId: 'google/gemini-3.1-flash-lite',
+        displayName: 'Gemini 3.1 Flash-Lite',
+        thinkingLevel: 'LOW',
+      },
+      {
+        id: 'cloudflare-gemini-3-5-flash-lite',
+        apiModelId: 'google/gemini-3.5-flash-lite',
+        displayName: 'Gemini 3.5 Flash-Lite',
+        thinkingLevel: 'LOW',
+      },
+      {
+        id: 'cloudflare-gemma-4-26b-a4b-it',
+        apiModelId: 'google/gemma-4-26b-a4b-it',
+        displayName: 'Gemma 4 26B A4B Instruct',
+        thinkingLevel: 'MINIMAL',
+      },
+      {
+        id: 'cloudflare-gemma-4-31b-it',
+        apiModelId: 'google/gemma-4-31b-it',
+        displayName: 'Gemma 4 31B IT',
+        thinkingLevel: 'MINIMAL',
+      },
+      {
+        id: 'cloudflare-gemini-3-8-flash',
+        apiModelId: 'google/gemini-3.8-flash',
+        displayName: 'Gemini 3.8 Flash',
+        thinkingLevel: null,
+      },
+    ];
+
+    for (const target of expectedCfModels) {
+      const switchRes = await fetch(`${baseUrl}/api/providers/model`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [DEV_CONTROLS_HEADER]: '1',
+        },
+        body: JSON.stringify({ modelId: target.id, provider: 'cloudflare' }),
+      });
+      assert.equal(switchRes.status, 200, `Switching Cloudflare to ${target.id} should succeed`);
+      const switched = (await switchRes.json()) as SetActiveModelResponse;
+      assert.equal(switched.activeProvider, 'cloudflare');
+      assert.equal(switched.activeModelId, target.id);
+      assert.equal(switched.model, target.apiModelId);
+      assert.equal(switched.modelDisplayName, target.displayName);
+
+      const cfHealth = (await (
+        await fetch(`${baseUrl}/api/health`)
+      ).json()) as CompanionHealthResponse;
+      assert.equal(cfHealth.activeProvider, 'cloudflare');
+      assert.equal(cfHealth.activeModelId, target.id);
+      assert.equal(cfHealth.model, target.apiModelId);
+      assert.equal(cfHealth.thinkingLevel ?? null, target.thinkingLevel);
+    }
+
+    // Switch back from Cloudflare (on Gemma 4 31B) to Google AI Studio -> preserves Google's own selected model with no stale Cloudflare state
+    await fetch(`${baseUrl}/api/providers/model`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_CONTROLS_HEADER]: '1',
+      },
+      body: JSON.stringify({ modelId: 'cloudflare-gemma-4-31b-it', provider: 'cloudflare' }),
+    });
+    const backToGoogleRes = await fetch(`${baseUrl}/api/providers/active`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_CONTROLS_HEADER]: '1',
+      },
+      body: JSON.stringify({ provider: 'gemini' }),
+    });
+    assert.equal(backToGoogleRes.status, 200);
+    const backToGoogle = (await backToGoogleRes.json()) as SetActiveProviderResponse;
+    assert.equal(backToGoogle.activeProvider, 'gemini');
+    assert.equal(backToGoogle.activeModelId, 'google-gemma-4-26b-a4b-it');
+    assert.equal(backToGoogle.model, 'gemma-4-26b-a4b-it');
 
     // Switch to Mock Provider -> no external model, rejects model selection
     const toMockRes = await fetch(`${baseUrl}/api/providers/active`, {

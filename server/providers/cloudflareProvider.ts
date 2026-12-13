@@ -1,3 +1,11 @@
+import {
+  findCatalogModelByApiId,
+  resolveEffectiveModelThinkingLevel,
+  validateModelThinkingLevel,
+  type AIModelCapabilities,
+  type ModelThinkingLevel,
+  type ModelThinkingLevelValidationResult,
+} from '../../shared/aiModelCatalog.ts';
 import type {
   CloudflareDiagnosticProbeMode,
   CloudflareDiagnosticSource,
@@ -22,19 +30,16 @@ import type {
 const CLOUDFLARE_API_ORIGIN = 'https://api.cloudflare.com';
 const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 260;
 
-interface CloudflareModelCapabilities {
-  readonly supportsJsonObjectMode: boolean;
-}
-
 /**
- * Explicit model capability configuration for Cloudflare's unified REST API.
- * Avoids assuming JSON mode support from provider prefixes alone; unverified custom models
- * omit response_format and rely on the system JSON contract + shared response validator.
+ * Safe fallback capabilities for uncatalogued custom Cloudflare models.
+ * Avoids guessing JSON mode or thinking parameters from provider prefixes alone.
  */
-const CLOUDFLARE_MODEL_CAPABILITIES: Readonly<Record<string, CloudflareModelCapabilities>> = {
-  'google/gemini-3.8-flash': {
-    supportsJsonObjectMode: true,
-  },
+const UNVERIFIED_CLOUDFLARE_MODEL_CAPABILITIES: AIModelCapabilities = {
+  supportsSystemInstruction: true,
+  supportsStructuredJsonSchema: false,
+  supportsJsonObjectMode: false,
+  thinkingStrategy: 'none',
+  defaultThinkingLevel: null,
 };
 
 const CLOUDFLARE_JSON_SYSTEM_REMINDER =
@@ -86,7 +91,8 @@ export type CloudflareProviderConfig = Pick<
   | 'cloudflareGatewayId'
   | 'cloudflareModel'
   | 'cloudflareConfigError'
->;
+> &
+  Partial<Pick<ServerConfig, 'cloudflareThinkingLevel'>>;
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -99,9 +105,35 @@ function toSafeTokenCount(value: unknown): number | null {
     : null;
 }
 
-export function getCloudflareModelCapabilities(model: string): CloudflareModelCapabilities {
-  const normalized = model.trim().toLowerCase();
-  return CLOUDFLARE_MODEL_CAPABILITIES[normalized] ?? { supportsJsonObjectMode: false };
+/**
+ * Resolves model capabilities for Cloudflare AI Gateway directly from the centralized
+ * AI model catalog (`shared/aiModelCatalog.ts`). Unlisted custom models default to
+ * conservative capabilities without assuming JSON mode or thinking parameters.
+ */
+export function getCloudflareModelCapabilities(model: string): AIModelCapabilities {
+  const catalogEntry = findCatalogModelByApiId('cloudflare', model);
+  return catalogEntry?.capabilities ?? UNVERIFIED_CLOUDFLARE_MODEL_CAPABILITIES;
+}
+
+export function resolveEffectiveCloudflareThinkingLevel(
+  model: string,
+  configuredThinkingLevel: ModelThinkingLevel | null = null,
+): ModelThinkingLevel | null {
+  return resolveEffectiveModelThinkingLevel(
+    getCloudflareModelCapabilities(model),
+    configuredThinkingLevel,
+  );
+}
+
+export function validateCloudflareThinkingLevel(
+  model: string,
+  requestedThinkingLevel: string | null | undefined,
+): ModelThinkingLevelValidationResult {
+  return validateModelThinkingLevel(
+    getCloudflareModelCapabilities(model),
+    requestedThinkingLevel,
+    model,
+  );
 }
 
 function buildCloudflareSystemPrompt(systemPrompt: string): string {
@@ -168,6 +200,9 @@ function extractMessageContent(payload: OpenAIChatCompletionResponse): string | 
 
 function buildUsageDiagnostics(
   model: string,
+  requestedModel: string,
+  reportedModel: string | null,
+  thinkingLevel: ModelThinkingLevel | null,
   usagePayload: OpenAIUsagePayload | undefined,
   durationMs: number,
   providerStatus: number,
@@ -180,7 +215,9 @@ function buildUsageDiagnostics(
   return {
     provider: 'cloudflare',
     model,
-    thinkingLevel: null,
+    requestedModel,
+    reportedModel,
+    thinkingLevel,
     inputTokens,
     outputTokens,
     thinkingTokens,
@@ -497,13 +534,17 @@ export function classifyCloudflareHttpError(params: {
     };
   }
 
-  // 7. Unsupported request parameters (response_format, temperature, max_tokens, etc.)
+  // 7. Unsupported request parameters (response_format, temperature, max_tokens, reasoning_effort, etc.)
   const isUnsupportedParam =
     (errorParam !== null &&
-      ['response_format', 'temperature', 'max_tokens', 'max_completion_tokens'].includes(
-        errorParam,
-      )) ||
-    /\b(response_format|json_object|max_tokens|max_completion_tokens|temperature|unsupported parameter|unknown parameter|unrecognized request argument|not supported for this model|additional properties are not allowed|invalid parameter)\b/i.test(
+      [
+        'response_format',
+        'temperature',
+        'max_tokens',
+        'max_completion_tokens',
+        'reasoning_effort',
+      ].includes(errorParam)) ||
+    /\b(response_format|json_object|max_tokens|max_completion_tokens|temperature|reasoning_effort|thinking_level|unsupported parameter|unknown parameter|unrecognized request argument|not supported for this model|additional properties are not allowed|invalid parameter)\b/i.test(
       haystack,
     );
   if (status === 400 && isUnsupportedParam) {
@@ -631,6 +672,7 @@ export class CloudflareAIProvider implements ServerAIProvider {
   private readonly apiToken: string | null;
   private readonly gatewayId: string | null;
   private model: string;
+  private readonly configuredThinkingLevel: ModelThinkingLevel | null;
   private readonly configError: string | null;
   private readonly fetchImpl: FetchLike;
 
@@ -646,6 +688,7 @@ export class CloudflareAIProvider implements ServerAIProvider {
     this.apiToken = config.cloudflareApiToken;
     this.gatewayId = config.cloudflareGatewayId;
     this.model = config.cloudflareModel || DEFAULT_CLOUDFLARE_MODEL;
+    this.configuredThinkingLevel = config.cloudflareThinkingLevel ?? null;
     this.configError = config.cloudflareConfigError;
     this.fetchImpl = fetchImpl;
   }
@@ -655,7 +698,16 @@ export class CloudflareAIProvider implements ServerAIProvider {
   }
 
   setModel(model: string): void {
-    this.model = model;
+    if (model !== this.model) {
+      this.model = model;
+      // Reset model-specific probe diagnostics so switching models never leaves stale results.
+      this.minimalProbeDiagnostic = null;
+      this.parameterCompatibility = createInitialParameterResults();
+    }
+  }
+
+  getEffectiveThinkingLevel(model: string = this.model): ModelThinkingLevel | null {
+    return resolveEffectiveCloudflareThinkingLevel(model, this.configuredThinkingLevel);
   }
 
   private getSecretRedactions(extra: readonly (string | null | undefined)[] = []): string[] {
@@ -686,12 +738,14 @@ export class CloudflareAIProvider implements ServerAIProvider {
   }
 
   getStatus(): ServerProviderStatus {
+    const effectiveThinking = this.getEffectiveThinkingLevel(this.model);
+
     if (this.configError) {
       return {
         id: this.id,
         mode: this.mode,
         model: this.model,
-        thinkingLevel: null,
+        thinkingLevel: effectiveThinking,
         configured: false,
         configurationStatus: 'error',
         configurationNote: this.configError,
@@ -704,28 +758,32 @@ export class CloudflareAIProvider implements ServerAIProvider {
         id: this.id,
         mode: this.mode,
         model: this.model,
-        thinkingLevel: null,
+        thinkingLevel: effectiveThinking,
         configured: false,
         configurationStatus: 'unconfigured',
         configurationNote: `Missing required Cloudflare configuration: ${missing.join(', ')}.`,
       };
     }
 
+    const thinkingSuffix = effectiveThinking ? `, thinking=${effectiveThinking}` : '';
     return {
       id: this.id,
       mode: this.mode,
       model: this.model,
-      thinkingLevel: null,
+      thinkingLevel: effectiveThinking,
       configured: true,
       configurationStatus: 'ready',
-      configurationNote: `Server-side Cloudflare AI Gateway provider ready (${this.model}).`,
+      configurationNote: `Server-side Cloudflare AI Gateway provider ready (${this.model}${thinkingSuffix}).`,
     };
   }
 
   getDiagnostics(): CloudflareDiagnosticsSnapshot {
     const status = this.getStatus();
+    const catalogEntry = findCatalogModelByApiId('cloudflare', this.model);
     return {
       configuredModel: this.model,
+      configuredModelId: catalogEntry?.id ?? null,
+      configuredThinkingLevel: status.thinkingLevel ?? null,
       gatewayReadiness: {
         configured: status.configured,
         status: status.configurationStatus,
@@ -783,8 +841,9 @@ export class CloudflareAIProvider implements ServerAIProvider {
     }
 
     const { endpointUrl, apiToken, gatewayId } = this.assertReady();
-    // Capture model once per request so runtime model switching never mutates in-flight calls.
+    // Capture model and thinking level once per request so runtime switching never mutates in-flight calls.
     const activeModel = this.model;
+    const activeThinkingLevel = this.getEffectiveThinkingLevel(activeModel);
     const startedAt = Date.now();
     const redactions = this.getSecretRedactions([
       request.userMessage,
@@ -814,6 +873,9 @@ export class CloudflareAIProvider implements ServerAIProvider {
     if (capabilities.supportsJsonObjectMode) {
       requestBody.response_format = { type: 'json_object' };
     }
+    if (activeThinkingLevel !== null) {
+      requestBody.reasoning_effort = activeThinkingLevel.toLowerCase();
+    }
 
     let response: Response;
     try {
@@ -838,6 +900,8 @@ export class CloudflareAIProvider implements ServerAIProvider {
         source: 'live',
         ok: false,
         model: activeModel,
+        requestedModel: activeModel,
+        reportedModel: null,
         httpStatus: null,
         cloudflareErrorCode: null,
         category: 'network_error',
@@ -873,6 +937,8 @@ export class CloudflareAIProvider implements ServerAIProvider {
         source: 'live',
         ok: false,
         model: activeModel,
+        requestedModel: activeModel,
+        reportedModel: null,
         httpStatus: response.status,
         cloudflareErrorCode: classified.errorCode,
         category: classified.category,
@@ -916,13 +982,21 @@ export class CloudflareAIProvider implements ServerAIProvider {
     }
 
     const durationMs = Math.max(0, Date.now() - startedAt);
+    const reportedModel =
+      typeof parsedPayload.model === 'string' && parsedPayload.model.trim().length > 0
+        ? parsedPayload.model.trim()
+        : null;
+    const resolvedModel = reportedModel ?? activeModel;
+
     const rawContent = extractMessageContent(parsedPayload);
     if (rawContent === null || !rawContent.trim()) {
       this.recordLiveDiagnostic({
         timestamp: new Date().toISOString(),
         source: 'live',
         ok: false,
-        model: activeModel,
+        model: resolvedModel,
+        requestedModel: activeModel,
+        reportedModel,
         httpStatus: response.status,
         cloudflareErrorCode: null,
         category: 'upstream_provider_error',
@@ -944,7 +1018,9 @@ export class CloudflareAIProvider implements ServerAIProvider {
         timestamp: new Date().toISOString(),
         source: 'live',
         ok: false,
-        model: activeModel,
+        model: resolvedModel,
+        requestedModel: activeModel,
+        reportedModel,
         httpStatus: response.status,
         cloudflareErrorCode: null,
         category: 'upstream_provider_error',
@@ -955,16 +1031,13 @@ export class CloudflareAIProvider implements ServerAIProvider {
       throw new BackendApiError(validated.errorCode, validated.message, 502, true);
     }
 
-    const resolvedModel =
-      typeof parsedPayload.model === 'string' && parsedPayload.model.trim().length > 0
-        ? parsedPayload.model.trim()
-        : activeModel;
-
     this.recordLiveDiagnostic({
       timestamp: new Date().toISOString(),
       source: 'live',
       ok: true,
       model: resolvedModel,
+      requestedModel: activeModel,
+      reportedModel,
       httpStatus: response.status,
       cloudflareErrorCode: null,
       category: null,
@@ -975,6 +1048,9 @@ export class CloudflareAIProvider implements ServerAIProvider {
 
     const usage = buildUsageDiagnostics(
       resolvedModel,
+      activeModel,
+      reportedModel,
+      activeThinkingLevel,
       parsedPayload.usage,
       durationMs,
       response.status,
@@ -982,6 +1058,8 @@ export class CloudflareAIProvider implements ServerAIProvider {
 
     return {
       model: resolvedModel,
+      requestedModel: activeModel,
+      reportedModel,
       response: validated.response,
       validationStatus: validated.validationStatus,
       validationNotes: validated.validationNotes,
@@ -1056,6 +1134,8 @@ export class CloudflareAIProvider implements ServerAIProvider {
         source,
         ok: false,
         model: activeModel,
+        requestedModel: activeModel,
+        reportedModel: null,
         httpStatus: null,
         cloudflareErrorCode: null,
         category: 'network_error',
@@ -1081,6 +1161,8 @@ export class CloudflareAIProvider implements ServerAIProvider {
         source,
         ok: false,
         model: activeModel,
+        requestedModel: activeModel,
+        reportedModel: null,
         httpStatus: response.status,
         cloudflareErrorCode: classified.errorCode,
         category: classified.category,
@@ -1100,13 +1182,21 @@ export class CloudflareAIProvider implements ServerAIProvider {
       parsedPayload = null;
     }
 
+    const reportedModel =
+      typeof parsedPayload?.model === 'string' && parsedPayload.model.trim().length > 0
+        ? parsedPayload.model.trim()
+        : null;
+    const resolvedModel = reportedModel ?? activeModel;
+
     const content = parsedPayload ? extractMessageContent(parsedPayload) : null;
     if (!content || !content.trim()) {
       return {
         timestamp: new Date().toISOString(),
         source,
         ok: false,
-        model: activeModel,
+        model: resolvedModel,
+        requestedModel: activeModel,
+        reportedModel,
         httpStatus: response.status,
         cloudflareErrorCode: null,
         category: 'upstream_provider_error',
@@ -1116,16 +1206,13 @@ export class CloudflareAIProvider implements ServerAIProvider {
       };
     }
 
-    const resolvedModel =
-      typeof parsedPayload?.model === 'string' && parsedPayload.model.trim().length > 0
-        ? parsedPayload.model.trim()
-        : activeModel;
-
     return {
       timestamp: new Date().toISOString(),
       source,
       ok: true,
       model: resolvedModel,
+      requestedModel: activeModel,
+      reportedModel,
       httpStatus: response.status,
       cloudflareErrorCode: null,
       category: null,

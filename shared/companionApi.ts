@@ -95,6 +95,8 @@ export type CompanionApiNormalizedResponse = NormalizedCompanionResponse;
 export interface CompanionApiUsageDiagnostics {
   provider?: BackendProviderId;
   model: string;
+  requestedModel?: string | null;
+  reportedModel?: string | null;
   thinkingLevel?: string | null;
   inputTokens?: number | null;
   outputTokens?: number | null;
@@ -116,6 +118,8 @@ export interface CompanionRequestDiagnostics {
   conversationId: string;
   provider: BackendProviderId | string | null;
   model: string | null;
+  requestedModel?: string | null;
+  reportedModel?: string | null;
   requestStartedAt: string;
   providerStartedAt: string | null;
   providerCompletedAt: string | null;
@@ -134,6 +138,8 @@ export interface CompanionApiSuccessResponse {
   conversationId: string;
   provider: BackendProviderId;
   model: string;
+  requestedModel?: string;
+  reportedModel?: string | null;
   response: CompanionApiNormalizedResponse;
   validationStatus?: ContractValidationStatus;
   validationNotes?: string[];
@@ -271,6 +277,8 @@ export interface CloudflareRequestDiagnostic {
   source: CloudflareDiagnosticSource;
   ok: boolean;
   model: string;
+  requestedModel?: string;
+  reportedModel?: string | null;
   httpStatus: number | null;
   cloudflareErrorCode: string | null;
   category: CloudflareErrorCategory | null;
@@ -293,6 +301,8 @@ export interface CloudflareParameterCompatibilityResult {
 
 export interface CloudflareDiagnosticsSnapshot {
   configuredModel: string;
+  configuredModelId?: string | null;
+  configuredThinkingLevel?: string | null;
   gatewayReadiness: {
     configured: boolean;
     status: BackendConfigurationStatus;

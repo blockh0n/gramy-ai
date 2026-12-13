@@ -160,6 +160,13 @@ test('classifyCloudflareHttpError accurately distinguishes all failure categorie
       expectedApiCode: 'INVALID_CONFIG',
     },
     {
+      name: 'Unsupported request parameter (reasoning_effort)',
+      status: 400,
+      body: { error: { param: 'reasoning_effort', message: 'reasoning_effort is not supported for this model' } },
+      expectedCategory: 'unsupported_parameter',
+      expectedApiCode: 'INVALID_CONFIG',
+    },
+    {
       name: 'Missing upstream provider credentials (BYOK)',
       status: 400,
       body: { success: false, errors: [{ code: 2012, message: 'Missing provider API key for google (BYOK not configured)' }] },
@@ -322,6 +329,17 @@ test('Minimal diagnostic probe omits optional params and parameter compatibility
   assert.equal(compat.response_format.httpStatus, 400);
   assert.equal(compat.response_format.cloudflareErrorCode, 'unsupported_parameter');
   assert.equal(compat.response_format.category, 'unsupported_parameter');
+  assert.equal(minimalRes.diagnostics.minimalProbe?.requestedModel, 'google/gemini-3.8-flash');
+  assert.equal(minimalRes.diagnostics.minimalProbe?.reportedModel, 'google/gemini-3.8-flash');
+
+  // 3. Switching active Cloudflare model resets model-specific probe diagnostics to avoid stale results
+  provider.setModel('google-ai-studio/gemma-4-26b-a4b-it');
+  const afterSwitchDiag = provider.getDiagnostics();
+  assert.equal(afterSwitchDiag.configuredModel, 'google-ai-studio/gemma-4-26b-a4b-it');
+  assert.equal(afterSwitchDiag.configuredModelId, 'cloudflare-gemma-4-26b-a4b-it');
+  assert.equal(afterSwitchDiag.configuredThinkingLevel, 'MINIMAL');
+  assert.equal(afterSwitchDiag.minimalProbe, null);
+  assert.equal(afterSwitchDiag.parameterCompatibility.response_format.tested, false);
 });
 
 test('Express Cloudflare diagnostics endpoints enforce developer guards, body validation, and secret isolation', async () => {
