@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { AppSettings } from '@/types/settings';
 import { LANGUAGE_OPTIONS } from '@/data/subscriptionPlans';
 
@@ -7,6 +8,8 @@ interface Props {
 }
 
 defineProps<Props>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -14,40 +17,54 @@ defineProps<Props>();
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
         <label for="setting-language" class="setting-row__label">
-          Interface &amp; companion language
+          {{ t('settings.language.title') }}
         </label>
         <p class="setting-row__desc">
-          Choose the preferred language used across your companion workspace.
+          {{
+            t('settings.language.description', {
+              name: settings.general.characterName || 'Gramy',
+            })
+          }}
         </p>
       </div>
       <select
         id="setting-language"
         v-model="settings.general.language"
         class="setting-select setting-select--full"
+        :aria-label="t('settings.language.selectLabel')"
       >
-        <option v-for="lang in LANGUAGE_OPTIONS" :key="lang" :value="lang">
-          {{ lang }}
+        <option v-for="lang in LANGUAGE_OPTIONS" :key="lang.id" :value="lang.id">
+          {{ lang.nativeName }}
         </option>
       </select>
     </div>
 
-    <div class="language-list" role="radiogroup" aria-label="Language quick select">
+    <div
+      class="language-list"
+      role="radiogroup"
+      :aria-label="t('settings.language.selectLabel')"
+    >
       <button
         v-for="lang in LANGUAGE_OPTIONS"
-        :key="lang"
+        :key="lang.id"
         type="button"
         role="radio"
-        :aria-checked="settings.general.language === lang"
+        :aria-checked="settings.general.language === lang.id"
         class="language-option"
-        :class="{ 'language-option--active': settings.general.language === lang }"
-        @click="settings.general.language = lang"
+        :class="{ 'language-option--active': settings.general.language === lang.id }"
+        :data-locale-option="lang.id"
+        @click="settings.general.language = lang.id"
       >
-        <span class="language-option__name">{{ lang }}</span>
-        <span v-if="settings.general.language === lang" class="language-option__badge">
-          Active
+        <span class="language-option__name">{{ lang.nativeName }}</span>
+        <span v-if="settings.general.language === lang.id" class="language-option__badge">
+          {{ t('common.active') }}
         </span>
       </button>
     </div>
+
+    <p class="setting-row__desc">
+      {{ t('settings.language.footnote') }}
+    </p>
   </div>
 </template>
 

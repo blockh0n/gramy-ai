@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, type DeepReadonly, type Ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type {
   CharacterMood,
   CharacterState,
@@ -188,11 +189,13 @@ const interaction = useCharacterInteraction({
   },
 });
 
+const { t } = useI18n();
+
 const ariaLabel = computed(() => {
   if (stateRef.value === 'sleeping') {
-    return `${props.characterName} is sleeping. Click or press Enter to wake up.`;
+    return t('character.ariaSleeping', { name: props.characterName });
   }
-  return `${props.characterName} companion. Tap, pet, hold, or drag to interact.`;
+  return t('character.ariaAwake', { name: props.characterName });
 });
 </script>
 

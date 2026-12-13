@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
 import type { SubscriptionPlan, SubscriptionPlanId } from '@/types/settings';
 
@@ -13,18 +14,24 @@ const emit = defineEmits<{
   (e: 'select-plan', planId: SubscriptionPlanId): void;
 }>();
 
+const { t } = useI18n();
+
 const activePlan = computed(
   () => SUBSCRIPTION_PLANS.find((p) => p.id === props.currentPlan) ?? SUBSCRIPTION_PLANS[0],
 );
 
+function getPlanName(planId: SubscriptionPlanId): string {
+  return t(`settings.subscription.plans.${planId}.name`);
+}
+
 function getActionLabel(plan: SubscriptionPlan): string {
   if (plan.id === props.currentPlan) {
-    return 'Current Plan';
+    return t('settings.subscription.currentPlan');
   }
   if (plan.id === 'free') {
-    return 'Switch to Free';
+    return t('settings.subscription.switchToFree');
   }
-  return `Upgrade to ${plan.name}`;
+  return t('settings.subscription.upgradeTo', { plan: getPlanName(plan.id) });
 }
 </script>
 
@@ -32,12 +39,14 @@ function getActionLabel(plan: SubscriptionPlan): string {
   <div class="subscription-view">
     <div class="subscription-view__summary">
       <div class="subscription-view__active-line">
-        <span class="subscription-view__active-label">Active plan</span>
+        <span class="subscription-view__active-label">
+          {{ t('settings.subscription.activePlan') }}
+        </span>
         <span class="subscription-view__sep" aria-hidden="true">·</span>
-        <strong class="subscription-view__active-name">{{ activePlan.name }}</strong>
+        <strong class="subscription-view__active-name">{{ getPlanName(activePlan.id) }}</strong>
       </div>
       <p class="subscription-view__note">
-        Demo preview · placeholder pricing and capabilities for future release.
+        {{ t('settings.subscription.demoNote') }}
       </p>
     </div>
 
@@ -53,33 +62,37 @@ function getActionLabel(plan: SubscriptionPlan): string {
       >
         <div class="plan-card__top">
           <div class="plan-card__title-row">
-            <h4 class="plan-card__name">{{ plan.name }}</h4>
+            <h4 class="plan-card__name">{{ getPlanName(plan.id) }}</h4>
             <span
               v-if="plan.id === currentPlan"
               class="plan-card__meta plan-card__meta--active"
             >
-              Active
+              {{ t('common.active') }}
             </span>
             <span
               v-else-if="plan.highlight"
               class="plan-card__meta"
             >
-              Recommended
+              {{ t('settings.subscription.recommended') }}
             </span>
           </div>
 
           <div class="plan-card__price-row">
-            <span class="plan-card__price">{{ plan.priceMonthly }}</span>
-            <span class="plan-card__period">/ {{ plan.billingPeriod.replace('per ', '') }}</span>
+            <span class="plan-card__price">
+              {{ t(`settings.subscription.plans.${plan.id}.price`) }}
+            </span>
+            <span class="plan-card__period">{{ t('settings.subscription.perMonth') }}</span>
           </div>
 
-          <p class="plan-card__tagline">{{ plan.tagline }}</p>
+          <p class="plan-card__tagline">
+            {{ t(`settings.subscription.plans.${plan.id}.tagline`) }}
+          </p>
         </div>
 
         <ul class="plan-card__features">
           <li
-            v-for="feature in plan.features"
-            :key="feature"
+            v-for="(_feature, featureIdx) in plan.features"
+            :key="`${plan.id}-f-${featureIdx}`"
             class="plan-card__feature"
           >
             <svg
@@ -96,7 +109,7 @@ function getActionLabel(plan: SubscriptionPlan): string {
             >
               <path d="M20 6 9 17l-5-5" />
             </svg>
-            <span>{{ feature }}</span>
+            <span>{{ t(`settings.subscription.plans.${plan.id}.features.${featureIdx}`) }}</span>
           </li>
         </ul>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type {
   CloudflareDiagnosticProbeMode,
   CloudflareErrorCategory,
@@ -10,8 +11,6 @@ import type { MetricSource, MetricValue } from '../../../shared/contextMonitorin
 import {
   ALL_CHARACTER_MOODS,
   ALL_CHARACTER_STATES,
-  CHARACTER_MOOD_MAP,
-  CHARACTER_STATUS_MAP,
   type CharacterMood,
   type CharacterState,
 } from '@/types/character';
@@ -28,8 +27,14 @@ import type {
   CompanionIntelligenceDiagnostics,
   MockFaultMode,
 } from '@/types/intelligence';
+import type { AppLocale } from '@/types/settings';
 import { AUTONOMOUS_ACTION_LIST } from '@/core/autonomousBehavior';
 import { PERSONALITY_PROFILES } from '@/core/personalityEngine';
+import {
+  formatLocalizedNumber,
+  formatLocalizedPercent,
+  getLocalizedErrorMessage,
+} from '@/i18n';
 
 interface Props {
   activeState: CharacterState;
@@ -77,23 +82,43 @@ const emit = defineEmits<{
   (e: 'reset-default'): void;
 }>();
 
-const TEST_MESSAGES: { label: string; text: string }[] = [
-  { label: 'Positive', text: "I'm feeling great today!" },
-  { label: 'Negative', text: "You're annoying." },
-  { label: 'Check-in', text: 'Hey, how are you?' },
-  { label: 'Neutral', text: 'What time is it?' },
-];
+const { t, n, locale } = useI18n();
+
+const currentLocale = computed<AppLocale>(() => (locale.value === 'ru' ? 'ru' : 'en'));
+
+const testMessages = computed<{ key: string; label: string; text: string }[]>(() => [
+  {
+    key: 'positive',
+    label: t('playground.testConversation.presets.positive.label'),
+    text: t('playground.testConversation.presets.positive.text'),
+  },
+  {
+    key: 'negative',
+    label: t('playground.testConversation.presets.negative.label'),
+    text: t('playground.testConversation.presets.negative.text'),
+  },
+  {
+    key: 'checkin',
+    label: t('playground.testConversation.presets.checkin.label'),
+    text: t('playground.testConversation.presets.checkin.text'),
+  },
+  {
+    key: 'neutral',
+    label: t('playground.testConversation.presets.neutral.label'),
+    text: t('playground.testConversation.presets.neutral.text'),
+  },
+]);
 
 const CONTEXT_WINDOW_OPTIONS = [4, 8, 10, 16];
 
-const MOCK_FAULT_OPTIONS: { value: MockFaultMode; label: string }[] = [
-  { value: 'none', label: 'Fault: None (Healthy)' },
-  { value: 'network', label: 'Fault: Network Error' },
-  { value: 'provider', label: 'Fault: Provider 503' },
-  { value: 'invalid-json', label: 'Fault: Malformed JSON' },
-  { value: 'empty', label: 'Fault: Empty Response' },
-  { value: 'timeout', label: 'Fault: Timeout' },
-  { value: 'rate-limit', label: 'Fault: Rate Limit' },
+const MOCK_FAULT_VALUES: MockFaultMode[] = [
+  'none',
+  'network',
+  'provider',
+  'invalid-json',
+  'empty',
+  'timeout',
+  'rate-limit',
 ];
 
 const showRecentRecords = ref(false);
@@ -123,11 +148,11 @@ const activeModelDescriptor = computed(() => {
 function formatReadinessLabel(status: ProviderDescriptor['configurationStatus']): string {
   switch (status) {
     case 'ready':
-      return 'Ready';
+      return t('settings.assistant.ready');
     case 'unconfigured':
-      return 'Unconfigured';
+      return t('settings.assistant.unconfigured');
     default:
-      return 'Error';
+      return t('settings.assistant.error');
   }
 }
 
@@ -153,32 +178,10 @@ const canTestCloudflareParams = computed(
 );
 
 function formatCloudflareCategory(category: CloudflareErrorCategory | null): string {
-  switch (category) {
-    case 'invalid_model':
-      return 'Invalid Model';
-    case 'unsupported_parameter':
-      return 'Unsupported Param';
-    case 'missing_provider_credentials':
-      return 'Missing Provider Key';
-    case 'insufficient_billing':
-      return 'Billing / Credits';
-    case 'invalid_api_token':
-      return 'Invalid Token / Perms';
-    case 'gateway_auth_or_config':
-      return 'Gateway Auth / Config';
-    case 'rate_limit':
-      return 'Rate Limit';
-    case 'upstream_provider_error':
-      return 'Upstream Failure';
-    case 'timeout':
-      return 'Timeout';
-    case 'network_error':
-      return 'Network Error';
-    case 'unknown_http_error':
-      return 'Unclassified HTTP Error';
-    default:
-      return '—';
+  if (!category) {
+    return t('common.notAvailable');
   }
+  return t(`playground.cloudflare.categories.${category}`);
 }
 
 const contextOverviewSnapshot = computed(
@@ -191,54 +194,46 @@ const latestContextSnapshot = computed(
 
 const showMonitoringCapabilities = ref(false);
 
+const localizedLastErrorExplanation = computed<string | null>(() => {
+  const code = props.intelligenceDiagnostics.lastErrorCode;
+  if (!code) {
+    return null;
+  }
+  return getLocalizedErrorMessage(code, t);
+});
+
 function formatContextNumber(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return 'Unavailable';
+    return t('common.unavailable');
   }
-  return Math.round(value).toLocaleString();
+  return formatLocalizedNumber(Math.round(value), currentLocale.value);
 }
 
 function formatShortMetric(metric: MetricValue): string {
-  const src =
-    metric.source === 'actual' ? 'act' : metric.source === 'estimated' ? 'est' : 'unavail';
+  const src = t(`playground.contextMonitoring.srcShort.${metric.source}`);
   if (metric.value === null) {
-    return `Unavailable [${src}]`;
+    return `${t('common.unavailable')} [${src}]`;
   }
-  return `${Math.round(metric.value).toLocaleString()} [${src}]`;
+  return `${formatLocalizedNumber(Math.round(metric.value), currentLocale.value)} [${src}]`;
 }
 
 function formatSourceShort(source: MetricSource): string {
-  if (source === 'actual') return 'actual';
-  if (source === 'estimated') return 'estimated';
-  return 'unavailable';
+  return t(`playground.contextMonitoring.srcFull.${source}`);
+}
+
+function formatPercentValue(value: number, fractionDigits = 0): string {
+  return formatLocalizedPercent(value, currentLocale.value, {
+    isPercentValue: true,
+    fractionDigits,
+  });
 }
 
 function formatBoundaryStage(stage: CharacterDiagnostics['boundaries']['stage']): string {
-  switch (stage) {
-    case 'stage-1':
-      return 'Stage 1';
-    case 'stage-2-warning':
-      return 'Stage 2 · Warning';
-    case 'stage-3-excessive':
-      return 'Stage 3 · Limit';
-    case 'recovering':
-      return 'Recovering';
-    default:
-      return 'Idle';
-  }
+  return t(`playground.boundaryStages.${stage}`);
 }
 
 function formatRecoveryState(status: EmotionalRecoveryState): string {
-  switch (status) {
-    case 'recovering':
-      return 'Recovering';
-    case 'soothing':
-      return 'Soothing';
-    case 'reserved':
-      return 'Reserved';
-    default:
-      return 'Stable';
-  }
+  return t(`playground.recoveryStates.${status}`);
 }
 
 function formatOutcomeSymbol(outcome: InteractionOutcome): string {
@@ -254,12 +249,12 @@ function formatOutcomeSymbol(outcome: InteractionOutcome): string {
 function formatRecordAge(timestamp: number): string {
   const deltaSec = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
   if (deltaSec < 4) {
-    return 'now';
+    return t('common.time.now');
   }
   if (deltaSec < 60) {
-    return `${deltaSec}s`;
+    return t('common.time.secondsShort', { count: deltaSec });
   }
-  return `${Math.floor(deltaSec / 60)}m`;
+  return t('common.time.minutesShort', { count: Math.floor(deltaSec / 60) });
 }
 
 function handleStateClick(state: CharacterState): void {
@@ -323,1432 +318,1514 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <aside class="playground-root" aria-label="Developer character playground">
+  <aside class="playground-root" :aria-label="t('playground.ariaRoot')">
     <div
       class="playground-panel"
       role="region"
-      aria-label="Character playground controls"
+      :aria-label="t('playground.ariaControls')"
     >
       <div class="playground-panel__header">
-        <span class="playground-panel__title">Companion Playground</span>
+        <span class="playground-panel__title">{{ t('playground.panelTitle') }}</span>
         <div class="playground-panel__header-actions">
           <button
             type="button"
             class="playground-mode-btn"
-            title="Reset mood, state, and position to default"
+            :title="t('playground.resetTitle')"
             @click="emit('reset-default')"
           >
-            Reset
+            {{ t('common.reset') }}
           </button>
         </div>
       </div>
 
-        <!-- Live Companion Core Diagnostics -->
-        <dl class="playground-diagnostics">
-          <div class="playground-diag-row">
-            <dt>State / Mood</dt>
-            <dd>
-              {{ CHARACTER_STATUS_MAP[diagnostics.state].label }} ·
-              {{ CHARACTER_MOOD_MAP[diagnostics.mood].label }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Last Event</dt>
-            <dd class="playground-diag-row__mono" :title="diagnostics.lastEventDetail">
-              {{ diagnostics.lastEventType }}
-              <span v-if="diagnostics.lastEventDetail" class="playground-diag-row__sub">
-                ({{ diagnostics.lastEventDetail }})
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Autonomous</dt>
-            <dd>{{ diagnostics.currentAutonomousAction ?? 'Idle' }}</dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Interaction</dt>
-            <dd class="playground-diag-row__cap">{{ diagnostics.activeInteraction }}</dd>
-          </div>
-          <div class="playground-diag-divider" aria-hidden="true" />
-          <div class="playground-diag-row">
-            <dt>Boundary</dt>
-            <dd class="playground-diag-row__cap">
-              {{ diagnostics.boundaries.interactionType }} ·
-              {{ formatBoundaryStage(diagnostics.boundaries.stage) }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Duration / Int.</dt>
-            <dd class="playground-diag-row__mono playground-diag-row__cap">
-              {{ (diagnostics.boundaries.durationMs / 1000).toFixed(1) }}s ·
-              {{ diagnostics.boundaries.intensity }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Stress / Tol.</dt>
-            <dd class="playground-diag-row__mono">
-              {{ diagnostics.boundaries.accumulatedStress }} / 100
-              <span class="playground-diag-row__sub">
-                ({{ diagnostics.boundaries.tolerancePercent }}%)
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Warning / Rec.</dt>
-            <dd class="playground-diag-row__cap">
-              {{ diagnostics.boundaries.warningShown ? 'Shown' : 'None' }} ·
-              {{ diagnostics.boundaries.recoveryStatus }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Last Reaction</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="diagnostics.boundaries.lastReactionId ?? 'None'"
-            >
-              {{ diagnostics.boundaries.lastReactionId ?? 'None' }}
-            </dd>
-          </div>
-          <div class="playground-diag-divider" aria-hidden="true" />
-          <div class="playground-diag-row">
-            <dt>Comfort</dt>
-            <dd class="playground-diag-row__mono">
-              {{ diagnostics.continuity.comfort }}%
-              <span class="playground-diag-row__sub">
-                · {{ formatRecoveryState(diagnostics.continuity.recoveryStatus) }}
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Pos / Neg Exp</dt>
-            <dd class="playground-diag-row__mono">
-              +{{ diagnostics.continuity.positiveExperience }} / −{{
-                diagnostics.continuity.negativeExperience
+      <!-- Live Companion Core Diagnostics -->
+      <dl class="playground-diagnostics">
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.stateMood') }}</dt>
+          <dd>
+            {{ t(`character.states.${diagnostics.state}`) }} ·
+            {{ t(`character.moods.${diagnostics.mood}`) }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.lastEvent') }}</dt>
+          <dd class="playground-diag-row__mono" :title="diagnostics.lastEventDetail">
+            {{ diagnostics.lastEventType }}
+            <span v-if="diagnostics.lastEventDetail" class="playground-diag-row__sub">
+              ({{ diagnostics.lastEventDetail }})
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.autonomous') }}</dt>
+          <dd>{{ diagnostics.currentAutonomousAction ?? t('character.states.idle') }}</dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.interaction') }}</dt>
+          <dd class="playground-diag-row__cap">{{ diagnostics.activeInteraction }}</dd>
+        </div>
+        <div class="playground-diag-divider" aria-hidden="true" />
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.boundary') }}</dt>
+          <dd class="playground-diag-row__cap">
+            {{ diagnostics.boundaries.interactionType }} ·
+            {{ formatBoundaryStage(diagnostics.boundaries.stage) }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.durationIntensity') }}</dt>
+          <dd class="playground-diag-row__mono playground-diag-row__cap">
+            {{ n(diagnostics.boundaries.durationMs / 1000, 'decimal1') }}s ·
+            {{ diagnostics.boundaries.intensity }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.stressTolerance') }}</dt>
+          <dd class="playground-diag-row__mono">
+            {{ formatContextNumber(diagnostics.boundaries.accumulatedStress) }} / 100
+            <span class="playground-diag-row__sub">
+              ({{ formatPercentValue(diagnostics.boundaries.tolerancePercent) }})
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.warningRecovery') }}</dt>
+          <dd class="playground-diag-row__cap">
+            {{
+              diagnostics.boundaries.warningShown
+                ? t('playground.diag.shown')
+                : t('common.none')
+            }}
+            · {{ diagnostics.boundaries.recoveryStatus }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.lastReaction') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="diagnostics.boundaries.lastReactionId ?? t('common.none')"
+          >
+            {{ diagnostics.boundaries.lastReactionId ?? t('common.none') }}
+          </dd>
+        </div>
+        <div class="playground-diag-divider" aria-hidden="true" />
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.comfort') }}</dt>
+          <dd class="playground-diag-row__mono">
+            {{ formatPercentValue(diagnostics.continuity.comfort) }}
+            <span class="playground-diag-row__sub">
+              · {{ formatRecoveryState(diagnostics.continuity.recoveryStatus) }}
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.posNegExp') }}</dt>
+          <dd class="playground-diag-row__mono">
+            +{{ formatContextNumber(diagnostics.continuity.positiveExperience) }} / −{{
+              formatContextNumber(diagnostics.continuity.negativeExperience)
+            }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.lastInteract') }}</dt>
+          <dd :title="diagnostics.continuity.lastInteractionLabel ?? t('common.none')">
+            {{ diagnostics.continuity.lastInteractionLabel ?? t('common.none') }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.lastEmotion') }}</dt>
+          <dd :title="diagnostics.continuity.lastEmotionalEventLabel ?? t('common.none')">
+            {{ diagnostics.continuity.lastEmotionalEventLabel ?? t('common.none') }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.transition') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="diagnostics.continuity.activeTransition ?? t('playground.diag.steady')"
+          >
+            {{ diagnostics.continuity.activeTransition ?? t('playground.diag.steady') }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.memory') }}</dt>
+          <dd class="playground-diag-row__inline">
+            <span class="playground-diag-row__mono">
+              {{
+                t(
+                  'playground.diag.recordCount',
+                  { count: diagnostics.continuity.recentRecordCount },
+                  diagnostics.continuity.recentRecordCount,
+                )
               }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Last Interact</dt>
-            <dd :title="diagnostics.continuity.lastInteractionLabel ?? 'None'">
-              {{ diagnostics.continuity.lastInteractionLabel ?? 'None' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Last Emotion</dt>
-            <dd :title="diagnostics.continuity.lastEmotionalEventLabel ?? 'None'">
-              {{ diagnostics.continuity.lastEmotionalEventLabel ?? 'None' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Transition</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="diagnostics.continuity.activeTransition ?? 'Steady'"
+            </span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              :aria-expanded="showRecentRecords"
+              @click="showRecentRecords = !showRecentRecords"
             >
-              {{ diagnostics.continuity.activeTransition ?? 'Steady' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Memory</dt>
-            <dd class="playground-diag-row__inline">
-              <span class="playground-diag-row__mono">
-                {{ diagnostics.continuity.recentRecordCount }} records
-              </span>
-              <button
-                type="button"
-                class="playground-section__reset"
-                :aria-expanded="showRecentRecords"
-                @click="showRecentRecords = !showRecentRecords"
-              >
-                {{ showRecentRecords ? 'Hide' : 'View' }}
-              </button>
-            </dd>
-          </div>
-          <ul
-            v-if="showRecentRecords"
-            class="playground-records"
-            aria-label="Recent emotional interaction records"
+              {{ showRecentRecords ? t('common.hide') : t('common.view') }}
+            </button>
+          </dd>
+        </div>
+        <ul
+          v-if="showRecentRecords"
+          class="playground-records"
+          :aria-label="t('playground.diag.recentRecordsAria')"
+        >
+          <li
+            v-if="diagnostics.continuity.recentInteractions.length === 0"
+            class="playground-records__empty"
           >
-            <li
-              v-if="diagnostics.continuity.recentInteractions.length === 0"
-              class="playground-records__empty"
-            >
-              No recent interactions recorded.
-            </li>
-            <li
-              v-for="record in diagnostics.continuity.recentInteractions"
-              :key="record.id"
-              class="playground-records__item"
-            >
-              <span
-                class="playground-records__mark"
-                :class="`playground-records__mark--${record.outcome}`"
-                aria-hidden="true"
-              >
-                {{ formatOutcomeSymbol(record.outcome) }}
-              </span>
-              <span class="playground-records__label" :title="record.label">
-                {{ record.label }}
-              </span>
-              <span class="playground-records__meta">
-                {{ Math.round(record.intensity * 100) }}% · {{ formatRecordAge(record.timestamp) }}
-              </span>
-            </li>
-          </ul>
-          <div class="playground-diag-divider" aria-hidden="true" />
-          <div class="playground-diag-row">
-            <dt>Chats / Msgs</dt>
-            <dd class="playground-diag-row__mono">
-              {{ conversationDiagnostics.totalConversations }} chats
-              <span class="playground-diag-row__sub">
-                · {{ conversationDiagnostics.activeMessageCount }} msgs
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Active Chat</dt>
-            <dd :title="conversationDiagnostics.activeConversationTitle">
-              {{ conversationDiagnostics.activeConversationTitle }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Active ID</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="conversationDiagnostics.activeConversationId ?? 'none'"
-            >
-              {{ conversationDiagnostics.activeConversationId ?? 'none' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Chat Event</dt>
-            <dd class="playground-diag-row__inline">
-              <span
-                class="playground-diag-row__mono"
-                :title="conversationDiagnostics.lastEvent?.detail ?? 'none'"
-              >
-                {{ conversationDiagnostics.lastEvent?.kind ?? 'none' }}
-              </span>
-              <button
-                type="button"
-                class="playground-section__reset"
-                :aria-expanded="showChatEvents"
-                @click="showChatEvents = !showChatEvents"
-              >
-                {{ showChatEvents ? 'Hide' : 'Log' }}
-              </button>
-            </dd>
-          </div>
-          <ul
-            v-if="showChatEvents"
-            class="playground-records"
-            aria-label="Recent conversation workspace events"
+            {{ t('playground.diag.noRecentRecords') }}
+          </li>
+          <li
+            v-for="record in diagnostics.continuity.recentInteractions"
+            :key="record.id"
+            class="playground-records__item"
           >
-            <li
-              v-if="conversationDiagnostics.recentEvents.length === 0"
-              class="playground-records__empty"
+            <span
+              class="playground-records__mark"
+              :class="`playground-records__mark--${record.outcome}`"
+              aria-hidden="true"
             >
-              No conversation events yet.
-            </li>
-            <li
-              v-for="evt in conversationDiagnostics.recentEvents"
-              :key="evt.id"
-              class="playground-records__item"
+              {{ formatOutcomeSymbol(record.outcome) }}
+            </span>
+            <span class="playground-records__label" :title="record.label">
+              {{ record.label }}
+            </span>
+            <span class="playground-records__meta">
+              {{ formatPercentValue(Math.round(record.intensity * 100)) }} ·
+              {{ formatRecordAge(record.timestamp) }}
+            </span>
+          </li>
+        </ul>
+        <div class="playground-diag-divider" aria-hidden="true" />
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.chatsMsgs') }}</dt>
+          <dd class="playground-diag-row__mono">
+            {{
+              t(
+                'playground.diag.chatsCount',
+                { count: conversationDiagnostics.totalConversations },
+                conversationDiagnostics.totalConversations,
+              )
+            }}
+            <span class="playground-diag-row__sub">
+              ·
+              {{
+                t(
+                  'playground.diag.msgsCount',
+                  { count: conversationDiagnostics.activeMessageCount },
+                  conversationDiagnostics.activeMessageCount,
+                )
+              }}
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.activeChat') }}</dt>
+          <dd :title="conversationDiagnostics.activeConversationTitle">
+            {{ conversationDiagnostics.activeConversationTitle }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.activeId') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="conversationDiagnostics.activeConversationId ?? 'none'"
+          >
+            {{ conversationDiagnostics.activeConversationId ?? 'none' }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.chatEvent') }}</dt>
+          <dd class="playground-diag-row__inline">
+            <span
+              class="playground-diag-row__mono"
+              :title="conversationDiagnostics.lastEvent?.detail ?? 'none'"
             >
-              <span class="playground-records__label" :title="evt.detail">
-                {{ evt.kind }} · {{ evt.detail }}
-              </span>
-              <span class="playground-records__meta">
-                {{ formatRecordAge(evt.timestamp) }}
-              </span>
-            </li>
-          </ul>
-          <div class="playground-diag-divider" aria-hidden="true" />
-          <div class="playground-diag-row">
-            <dt>Backend</dt>
-            <dd class="playground-diag-row__inline">
-              <span
-                class="playground-diag-row__mono"
-                :title="intelligenceDiagnostics.backend.configurationNote"
-              >
-                {{
-                  intelligenceDiagnostics.backend.checking
-                    ? 'Checking…'
-                    : intelligenceDiagnostics.backend.reachable
-                      ? `Online · ${intelligenceDiagnostics.backend.apiVersion ?? 'v1'} (${intelligenceDiagnostics.backend.healthStatus})`
-                      : 'Unreachable'
-                }}
-              </span>
-              <button
-                type="button"
-                class="playground-section__reset"
-                :disabled="intelligenceDiagnostics.backend.checking"
-                @click="emit('refresh-backend-health')"
-              >
-                Check
-              </button>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Server Prov</dt>
-            <dd
+              {{ conversationDiagnostics.lastEvent?.kind ?? 'none' }}
+            </span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              :aria-expanded="showChatEvents"
+              @click="showChatEvents = !showChatEvents"
+            >
+              {{ showChatEvents ? t('common.hide') : t('common.log') }}
+            </button>
+          </dd>
+        </div>
+        <ul
+          v-if="showChatEvents"
+          class="playground-records"
+          :aria-label="t('playground.diag.recentChatEventsAria')"
+        >
+          <li
+            v-if="conversationDiagnostics.recentEvents.length === 0"
+            class="playground-records__empty"
+          >
+            {{ t('playground.diag.noChatEvents') }}
+          </li>
+          <li
+            v-for="evt in conversationDiagnostics.recentEvents"
+            :key="evt.id"
+            class="playground-records__item"
+          >
+            <span class="playground-records__label" :title="evt.detail">
+              {{ evt.kind }} · {{ evt.detail }}
+            </span>
+            <span class="playground-records__meta">
+              {{ formatRecordAge(evt.timestamp) }}
+            </span>
+          </li>
+        </ul>
+        <div class="playground-diag-divider" aria-hidden="true" />
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.backend') }}</dt>
+          <dd class="playground-diag-row__inline">
+            <span
               class="playground-diag-row__mono"
               :title="intelligenceDiagnostics.backend.configurationNote"
             >
-              {{ intelligenceDiagnostics.backend.activeProvider ?? '—' }}
-              <span class="playground-diag-row__sub">
-                · {{ intelligenceDiagnostics.backend.configurationStatus }}
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>AI Provider</dt>
-            <dd :title="intelligenceDiagnostics.activeProvider">
-              {{ intelligenceDiagnostics.activeProvider }}
-              <span class="playground-diag-row__sub">
-                ({{ intelligenceDiagnostics.providerMode }})
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Model / Conn</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="intelligenceDiagnostics.configurationNote ?? intelligenceDiagnostics.activeModel"
-            >
-              <template v-if="activeProviderDescriptor?.modelDisplayName">
-                {{ activeProviderDescriptor.modelDisplayName }} ·
-              </template>
-              {{ intelligenceDiagnostics.activeModel }}
-              <span v-if="intelligenceDiagnostics.thinkingLevel" class="playground-diag-row__sub">
-                · {{ intelligenceDiagnostics.thinkingLevel }}
-              </span>
-              <span class="playground-diag-row__sub">
-                · {{ intelligenceDiagnostics.connectionStatus }}
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Personality</dt>
-            <dd>{{ intelligenceDiagnostics.personalityProfile }}</dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Context</dt>
-            <dd class="playground-diag-row__mono">
-              {{ intelligenceDiagnostics.contextMessageCount }} /
-              {{ intelligenceDiagnostics.totalConversationMessages }}
-              <span class="playground-diag-row__sub">
-                (win {{ intelligenceDiagnostics.contextWindowSize }})
-              </span>
-            </dd>
-          </div>
-          <div v-if="intelligenceDiagnostics.contextMetrics" class="playground-diag-row">
-            <dt>Ctx Layers</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="`Identity ${intelligenceDiagnostics.contextMetrics.identityChars}c · Emotion ${intelligenceDiagnostics.contextMetrics.emotionalContextChars}c · Chat ${intelligenceDiagnostics.contextMetrics.conversationChars}c · User ${intelligenceDiagnostics.contextMetrics.userContextChars}c (Total ${intelligenceDiagnostics.contextMetrics.totalPromptChars}c)`"
-            >
-              {{ intelligenceDiagnostics.contextMetrics.identityChars }}/{{
-                intelligenceDiagnostics.contextMetrics.emotionalContextChars
-              }}/{{ intelligenceDiagnostics.contextMetrics.conversationChars }}/{{
-                intelligenceDiagnostics.contextMetrics.userContextChars
-              }}c
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Req / Status</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="`${intelligenceDiagnostics.currentRequestId ?? 'none'} (chat ${
-                intelligenceDiagnostics.lastRequestConversationId ?? 'none'
-              })`"
-            >
-              {{ intelligenceDiagnostics.currentRequestId ?? 'none' }}
-              <span class="playground-diag-row__sub">
-                · {{ intelligenceDiagnostics.status
-                }}<template v-if="intelligenceDiagnostics.lastResponseStatus !== null">
-                  [{{ intelligenceDiagnostics.lastResponseStatus }}]</template
-                ><template v-if="intelligenceDiagnostics.lastDurationMs !== null">
-                  ({{ intelligenceDiagnostics.lastDurationMs }}ms)</template
-                >
-              </span>
-            </dd>
-          </div>
-          <div v-if="intelligenceDiagnostics.lastUsage" class="playground-diag-row">
-            <dt>Usage</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="`Provider ${intelligenceDiagnostics.lastUsage.provider ?? intelligenceDiagnostics.backend.activeProvider ?? 'unknown'} · Model ${intelligenceDiagnostics.lastUsage.model} · Thinking ${intelligenceDiagnostics.lastUsage.thinkingLevel ?? 'n/a'} · In ${intelligenceDiagnostics.lastUsage.inputTokens ?? '—'} · Out ${intelligenceDiagnostics.lastUsage.outputTokens ?? '—'} · Think ${intelligenceDiagnostics.lastUsage.thinkingTokens ?? '—'} · Total ${intelligenceDiagnostics.lastUsage.totalTokens ?? '—'} · HTTP ${intelligenceDiagnostics.lastUsage.providerStatus ?? '—'} · ${intelligenceDiagnostics.lastUsage.durationMs ?? '—'}ms`"
-            >
-              in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} · out
-              {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—'
-              }}<template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
-                · thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}</template
-              >
-              <span class="playground-diag-row__sub">
-                (tot {{ intelligenceDiagnostics.lastUsage.totalTokens ?? '—' }})
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Req Chat ID</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="intelligenceDiagnostics.lastRequestConversationId ?? 'none'"
-            >
-              {{ intelligenceDiagnostics.lastRequestConversationId ?? 'none' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Validation</dt>
-            <dd
-              class="playground-diag-row__cap"
-              :title="
-                intelligenceDiagnostics.validationNotes.length > 0
-                  ? intelligenceDiagnostics.validationNotes.join('; ')
-                  : intelligenceDiagnostics.validationStatus
-              "
-            >
-              {{ intelligenceDiagnostics.validationStatus }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Conv Intent</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="
-                intelligenceDiagnostics.lastConversationalIntentReason ??
-                intelligenceDiagnostics.lastConversationalIntent ??
-                'none'
-              "
-            >
-              {{ intelligenceDiagnostics.lastConversationalIntent ?? '—' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Parsed Msg</dt>
-            <dd :title="intelligenceDiagnostics.lastParsedMessage ?? 'none'">
-              {{ intelligenceDiagnostics.lastParsedMessage ?? '—' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Response JSON</dt>
-            <dd class="playground-diag-row__inline">
-              <span class="playground-diag-row__sub">
-                {{ intelligenceDiagnostics.lastNormalizedResponse ? 'Normalized' : 'None' }}
-              </span>
-              <button
-                v-if="intelligenceDiagnostics.lastNormalizedResponse"
-                type="button"
-                class="playground-section__reset"
-                :aria-expanded="showResponseJson"
-                @click="showResponseJson = !showResponseJson"
-              >
-                {{ showResponseJson ? 'Hide' : 'View' }}
-              </button>
-            </dd>
-          </div>
-          <pre
-            v-if="showResponseJson && intelligenceDiagnostics.lastNormalizedResponse"
-            class="playground-json"
-            aria-label="Normalized structured AI response JSON"
-          >{{ JSON.stringify(intelligenceDiagnostics.lastNormalizedResponse, null, 2) }}</pre>
-          <div class="playground-diag-row">
-            <dt>Mood Coord</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="`${intelligenceDiagnostics.moodBeforeResponse ?? '—'} → ${
-                intelligenceDiagnostics.proposedEmotionalIntent ?? '—'
-              } → ${intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—'}`"
-            >
-              {{ intelligenceDiagnostics.moodBeforeResponse ?? '—' }} →
-              {{ intelligenceDiagnostics.proposedEmotionalIntent ?? '—' }} →
-              {{ intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—' }}
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Decision</dt>
-            <dd
-              class="playground-diag-row__mono playground-diag-row__cap"
-              :title="intelligenceDiagnostics.coordinationNote ?? 'none'"
-            >
-              {{ intelligenceDiagnostics.coordinationDecision ?? '—' }}
-              <span
-                v-if="intelligenceDiagnostics.finalStateAfterEvaluation"
-                class="playground-diag-row__sub"
-              >
-                · {{ intelligenceDiagnostics.finalStateAfterEvaluation }}
-              </span>
-            </dd>
-          </div>
-          <div class="playground-diag-row">
-            <dt>Emitted Evts</dt>
-            <dd
-              class="playground-diag-row__mono"
-              :title="
-                intelligenceDiagnostics.emittedCharacterEvents.length > 0
-                  ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
-                  : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
-              "
-            >
               {{
-                intelligenceDiagnostics.emittedCharacterEvents.length > 0
-                  ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
-                  : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
+                intelligenceDiagnostics.backend.checking
+                  ? t('common.checking')
+                  : intelligenceDiagnostics.backend.reachable
+                    ? t('playground.diag.onlineVersion', {
+                        version: intelligenceDiagnostics.backend.apiVersion ?? 'v1',
+                        health: intelligenceDiagnostics.backend.healthStatus,
+                      })
+                    : t('playground.diag.unreachable')
               }}
-            </dd>
-          </div>
-          <div v-if="intelligenceDiagnostics.lastErrorCode" class="playground-diag-row">
-            <dt>Error Code</dt>
-            <dd
-              class="playground-diag-row__mono playground-diag-row__error"
-              :title="intelligenceDiagnostics.lastError ?? intelligenceDiagnostics.lastErrorCode"
-            >
-              {{ intelligenceDiagnostics.lastErrorCode }}
-            </dd>
-          </div>
-          <div v-if="intelligenceDiagnostics.lastError" class="playground-diag-row">
-            <dt>AI Error</dt>
-            <dd
-              class="playground-diag-row__error"
-              :title="intelligenceDiagnostics.lastError"
-            >
-              {{ intelligenceDiagnostics.lastError }}
-            </dd>
-          </div>
-        </dl>
-
-        <!-- Interactions -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Interactions</span>
-          </div>
-          <div class="playground-triggers playground-triggers--5">
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('dispatch-event', { type: 'USER_TAP' })"
-            >
-              Tap
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('dispatch-event', { type: 'USER_DOUBLE_TAP' })"
-            >
-              2× Tap
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('dispatch-event', { type: 'USER_PET', intensity: 1 })"
-            >
-              Pet
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('dispatch-event', { type: 'USER_POKE' })"
-            >
-              Poke
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :class="{ 'playground-action-btn--active': isSimulatingHold }"
-              @click="handleSimulateHold"
-            >
-              Hold
-            </button>
-          </div>
-        </div>
-
-        <!-- Interaction Boundaries Simulation -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Interaction Boundaries</span>
+            </span>
             <button
               type="button"
               class="playground-section__reset"
-              @click="emit('reset-tolerance')"
+              :disabled="intelligenceDiagnostics.backend.checking"
+              @click="emit('refresh-backend-health')"
             >
-              Reset Tolerance
+              {{ t('common.check') }}
             </button>
-          </div>
-          <div class="playground-grid">
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-shaking', 'prolonged')"
-            >
-              Prolonged Shake
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-shaking', 'aggressive')"
-            >
-              Aggressive Shake
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-petting', 'prolonged')"
-            >
-              Prolonged Pet
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-petting', 'excessive')"
-            >
-              Excessive Pet
-            </button>
-          </div>
+          </dd>
         </div>
-
-        <!-- Emotional Continuity Controls -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Emotional Continuity</span>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.serverProvider') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="intelligenceDiagnostics.backend.configurationNote"
+          >
+            {{ intelligenceDiagnostics.backend.activeProvider ?? '—' }}
+            <span class="playground-diag-row__sub">
+              · {{ intelligenceDiagnostics.backend.configurationStatus }}
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.aiProvider') }}</dt>
+          <dd :title="intelligenceDiagnostics.activeProvider">
+            {{ intelligenceDiagnostics.activeProvider }}
+            <span class="playground-diag-row__sub">
+              ({{ intelligenceDiagnostics.providerMode }})
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.modelConn') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="intelligenceDiagnostics.configurationNote ?? intelligenceDiagnostics.activeModel"
+          >
+            <template v-if="activeProviderDescriptor?.modelDisplayName">
+              {{ activeProviderDescriptor.modelDisplayName }} ·
+            </template>
+            {{ intelligenceDiagnostics.activeModel }}
+            <span v-if="intelligenceDiagnostics.thinkingLevel" class="playground-diag-row__sub">
+              · {{ intelligenceDiagnostics.thinkingLevel }}
+            </span>
+            <span class="playground-diag-row__sub">
+              · {{ intelligenceDiagnostics.connectionStatus }}
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.personality') }}</dt>
+          <dd>{{ intelligenceDiagnostics.personalityProfile }}</dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.context') }}</dt>
+          <dd class="playground-diag-row__mono">
+            {{ formatContextNumber(intelligenceDiagnostics.contextMessageCount) }} /
+            {{ formatContextNumber(intelligenceDiagnostics.totalConversationMessages) }}
+            <span class="playground-diag-row__sub">
+              ({{
+                t('playground.diag.contextWin', {
+                  size: intelligenceDiagnostics.contextWindowSize,
+                })
+              }})
+            </span>
+          </dd>
+        </div>
+        <div v-if="intelligenceDiagnostics.contextMetrics" class="playground-diag-row">
+          <dt>{{ t('playground.diag.ctxLayers') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="`Identity ${intelligenceDiagnostics.contextMetrics.identityChars}c · Emotion ${intelligenceDiagnostics.contextMetrics.emotionalContextChars}c · Chat ${intelligenceDiagnostics.contextMetrics.conversationChars}c · User ${intelligenceDiagnostics.contextMetrics.userContextChars}c (Total ${intelligenceDiagnostics.contextMetrics.totalPromptChars}c)`"
+          >
+            {{ intelligenceDiagnostics.contextMetrics.identityChars }}/{{
+              intelligenceDiagnostics.contextMetrics.emotionalContextChars
+            }}/{{ intelligenceDiagnostics.contextMetrics.conversationChars }}/{{
+              intelligenceDiagnostics.contextMetrics.userContextChars
+            }}c
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.reqStatus') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="`${intelligenceDiagnostics.currentRequestId ?? 'none'} (chat ${
+              intelligenceDiagnostics.lastRequestConversationId ?? 'none'
+            })`"
+          >
+            {{ intelligenceDiagnostics.currentRequestId ?? 'none' }}
+            <span class="playground-diag-row__sub">
+              · {{ intelligenceDiagnostics.status
+              }}<template v-if="intelligenceDiagnostics.lastResponseStatus !== null">
+                [{{ intelligenceDiagnostics.lastResponseStatus }}]</template
+              ><template v-if="intelligenceDiagnostics.lastDurationMs !== null">
+                ({{ intelligenceDiagnostics.lastDurationMs }}ms)</template
+              >
+            </span>
+          </dd>
+        </div>
+        <div v-if="intelligenceDiagnostics.lastUsage" class="playground-diag-row">
+          <dt>{{ t('playground.diag.usage') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="`Provider ${intelligenceDiagnostics.lastUsage.provider ?? intelligenceDiagnostics.backend.activeProvider ?? 'unknown'} · Model ${intelligenceDiagnostics.lastUsage.model} · Thinking ${intelligenceDiagnostics.lastUsage.thinkingLevel ?? 'n/a'} · In ${intelligenceDiagnostics.lastUsage.inputTokens ?? '—'} · Out ${intelligenceDiagnostics.lastUsage.outputTokens ?? '—'} · Think ${intelligenceDiagnostics.lastUsage.thinkingTokens ?? '—'} · Total ${intelligenceDiagnostics.lastUsage.totalTokens ?? '—'} · HTTP ${intelligenceDiagnostics.lastUsage.providerStatus ?? '—'} · ${intelligenceDiagnostics.lastUsage.durationMs ?? '—'}ms`"
+          >
+            in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} · out
+            {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—'
+            }}<template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
+              · thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}</template
+            >
+            <span class="playground-diag-row__sub">
+              (tot {{ intelligenceDiagnostics.lastUsage.totalTokens ?? '—' }})
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.reqChatId') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="intelligenceDiagnostics.lastRequestConversationId ?? 'none'"
+          >
+            {{ intelligenceDiagnostics.lastRequestConversationId ?? 'none' }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.validation') }}</dt>
+          <dd
+            class="playground-diag-row__cap"
+            :title="
+              intelligenceDiagnostics.validationNotes.length > 0
+                ? intelligenceDiagnostics.validationNotes.join('; ')
+                : intelligenceDiagnostics.validationStatus
+            "
+          >
+            {{ intelligenceDiagnostics.validationStatus }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.convIntent') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="
+              intelligenceDiagnostics.lastConversationalIntentReason ??
+              intelligenceDiagnostics.lastConversationalIntent ??
+              'none'
+            "
+          >
+            {{ intelligenceDiagnostics.lastConversationalIntent ?? '—' }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.parsedMsg') }}</dt>
+          <dd :title="intelligenceDiagnostics.lastParsedMessage ?? 'none'">
+            {{ intelligenceDiagnostics.lastParsedMessage ?? '—' }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.responseJson') }}</dt>
+          <dd class="playground-diag-row__inline">
+            <span class="playground-diag-row__sub">
+              {{
+                intelligenceDiagnostics.lastNormalizedResponse
+                  ? t('playground.diag.normalized')
+                  : t('common.none')
+              }}
+            </span>
             <button
+              v-if="intelligenceDiagnostics.lastNormalizedResponse"
               type="button"
               class="playground-section__reset"
-              @click="emit('reset-continuity')"
+              :aria-expanded="showResponseJson"
+              @click="showResponseJson = !showResponseJson"
             >
-              Reset Context
+              {{ showResponseJson ? t('common.hide') : t('common.view') }}
             </button>
-          </div>
-          <div class="playground-grid">
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-positive')"
+          </dd>
+        </div>
+        <pre
+          v-if="showResponseJson && intelligenceDiagnostics.lastNormalizedResponse"
+          class="playground-json"
+          :aria-label="t('playground.diag.responseJsonAria')"
+        >{{ JSON.stringify(intelligenceDiagnostics.lastNormalizedResponse, null, 2) }}</pre>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.moodCoord') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="`${intelligenceDiagnostics.moodBeforeResponse ?? '—'} → ${
+              intelligenceDiagnostics.proposedEmotionalIntent ?? '—'
+            } → ${intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—'}`"
+          >
+            {{ intelligenceDiagnostics.moodBeforeResponse ?? '—' }} →
+            {{ intelligenceDiagnostics.proposedEmotionalIntent ?? '—' }} →
+            {{ intelligenceDiagnostics.finalMoodAfterEvaluation ?? '—' }}
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.decision') }}</dt>
+          <dd
+            class="playground-diag-row__mono playground-diag-row__cap"
+            :title="intelligenceDiagnostics.coordinationNote ?? 'none'"
+          >
+            {{ intelligenceDiagnostics.coordinationDecision ?? '—' }}
+            <span
+              v-if="intelligenceDiagnostics.finalStateAfterEvaluation"
+              class="playground-diag-row__sub"
             >
-              Positive Event
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :disabled="isDragging"
-              @click="emit('simulate-negative')"
-            >
-              Negative Event
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('adjust-comfort', -15)"
-            >
-              Comfort −15
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('adjust-comfort', 15)"
-            >
-              Comfort +15
-            </button>
-          </div>
+              · {{ intelligenceDiagnostics.finalStateAfterEvaluation }}
+            </span>
+          </dd>
+        </div>
+        <div class="playground-diag-row">
+          <dt>{{ t('playground.diag.emittedEvts') }}</dt>
+          <dd
+            class="playground-diag-row__mono"
+            :title="
+              intelligenceDiagnostics.emittedCharacterEvents.length > 0
+                ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
+                : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
+            "
+          >
+            {{
+              intelligenceDiagnostics.emittedCharacterEvents.length > 0
+                ? intelligenceDiagnostics.emittedCharacterEvents.join(', ')
+                : (intelligenceDiagnostics.triggeredCharacterEvent ?? 'none')
+            }}
+          </dd>
+        </div>
+        <div v-if="intelligenceDiagnostics.lastErrorCode" class="playground-diag-row">
+          <dt>{{ t('playground.diag.errorCode') }}</dt>
+          <dd
+            class="playground-diag-row__mono playground-diag-row__error"
+            :title="intelligenceDiagnostics.lastError ?? intelligenceDiagnostics.lastErrorCode"
+          >
+            {{ intelligenceDiagnostics.lastErrorCode }}
+          </dd>
+        </div>
+        <div v-if="localizedLastErrorExplanation" class="playground-diag-row">
+          <dt>{{ t('playground.diag.errorExplanation') }}</dt>
+          <dd
+            class="playground-diag-row__error"
+            :title="localizedLastErrorExplanation"
+          >
+            {{ localizedLastErrorExplanation }}
+          </dd>
+        </div>
+        <div v-if="intelligenceDiagnostics.lastError" class="playground-diag-row">
+          <dt>{{ t('playground.diag.aiError') }}</dt>
+          <dd
+            class="playground-diag-row__error"
+            :title="intelligenceDiagnostics.lastError"
+          >
+            {{ intelligenceDiagnostics.lastError }}
+          </dd>
+        </div>
+      </dl>
+
+      <!-- Interactions -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.interactions.title') }}</span>
+        </div>
+        <div class="playground-triggers playground-triggers--5">
           <button
             type="button"
-            class="playground-action-btn playground-action-btn--full"
-            :disabled="isDragging"
-            @click="emit('trigger-recovery')"
+            class="playground-action-btn"
+            @click="emit('dispatch-event', { type: 'USER_TAP' })"
           >
-            Trigger Recovery
+            {{ t('playground.interactions.tap') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('dispatch-event', { type: 'USER_DOUBLE_TAP' })"
+          >
+            {{ t('playground.interactions.doubleTap') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('dispatch-event', { type: 'USER_PET', intensity: 1 })"
+          >
+            {{ t('playground.interactions.pet') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('dispatch-event', { type: 'USER_POKE' })"
+          >
+            {{ t('playground.interactions.poke') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :class="{ 'playground-action-btn--active': isSimulatingHold }"
+            @click="handleSimulateHold"
+          >
+            {{ t('playground.interactions.hold') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Interaction Boundaries Simulation -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.boundaries.title') }}</span>
+          <button
+            type="button"
+            class="playground-section__reset"
+            @click="emit('reset-tolerance')"
+          >
+            {{ t('playground.boundaries.resetTolerance') }}
+          </button>
+        </div>
+        <div class="playground-grid">
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-shaking', 'prolonged')"
+          >
+            {{ t('playground.boundaries.prolongedShake') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-shaking', 'aggressive')"
+          >
+            {{ t('playground.boundaries.aggressiveShake') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-petting', 'prolonged')"
+          >
+            {{ t('playground.boundaries.prolongedPet') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-petting', 'excessive')"
+          >
+            {{ t('playground.boundaries.excessivePet') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Emotional Continuity Controls -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.continuity.title') }}</span>
+          <button
+            type="button"
+            class="playground-section__reset"
+            @click="emit('reset-continuity')"
+          >
+            {{ t('playground.continuity.resetContext') }}
+          </button>
+        </div>
+        <div class="playground-grid">
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-positive')"
+          >
+            {{ t('playground.continuity.positiveEvent') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :disabled="isDragging"
+            @click="emit('simulate-negative')"
+          >
+            {{ t('playground.continuity.negativeEvent') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('adjust-comfort', -15)"
+          >
+            {{ t('playground.continuity.comfortMinus') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('adjust-comfort', 15)"
+          >
+            {{ t('playground.continuity.comfortPlus') }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="playground-action-btn playground-action-btn--full"
+          :disabled="isDragging"
+          @click="emit('trigger-recovery')"
+        >
+          {{ t('playground.continuity.triggerRecovery') }}
+        </button>
+      </div>
+
+      <!-- Autonomous & Lifecycle -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.autonomous.title') }}</span>
+        </div>
+        <div class="playground-inline-row">
+          <select
+            v-model="selectedAutonomousId"
+            class="playground-select"
+            :aria-label="t('playground.autonomous.selectAria')"
+          >
+            <option
+              v-for="action in AUTONOMOUS_ACTION_LIST"
+              :key="action.id"
+              :value="action.id"
+            >
+              {{ t(`playground.autonomous.actions.${action.id}`) }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="playground-action-btn playground-action-btn--fit"
+            @click="emit('trigger-autonomous', selectedAutonomousId)"
+          >
+            {{ t('common.run') }}
           </button>
         </div>
 
-        <!-- Autonomous & Lifecycle -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Autonomous & Lifecycle</span>
-          </div>
-          <div class="playground-inline-row">
-            <select
-              v-model="selectedAutonomousId"
-              class="playground-select"
-              aria-label="Choose autonomous behavior"
-            >
-              <option
-                v-for="action in AUTONOMOUS_ACTION_LIST"
-                :key="action.id"
-                :value="action.id"
-              >
-                {{ action.label }}
-              </option>
-            </select>
-            <button
-              type="button"
-              class="playground-action-btn playground-action-btn--fit"
-              @click="emit('trigger-autonomous', selectedAutonomousId)"
-            >
-              Run
-            </button>
-          </div>
+        <div class="playground-triggers playground-triggers--4">
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('simulate-inactivity', 'short')"
+          >
+            {{ t('playground.autonomous.pause') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('simulate-inactivity', 'sleep')"
+          >
+            {{ t('playground.autonomous.sleep') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('simulate-return')"
+          >
+            {{ t('playground.autonomous.return') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            @click="emit('trigger-thought')"
+          >
+            {{ t('playground.autonomous.thought') }}
+          </button>
+        </div>
+      </div>
 
-          <div class="playground-triggers playground-triggers--4">
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('simulate-inactivity', 'short')"
-            >
-              Pause
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('simulate-inactivity', 'sleep')"
-            >
-              Sleep
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('simulate-return')"
-            >
-              Return
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              @click="emit('trigger-thought')"
-            >
-              Thought
-            </button>
-          </div>
+      <!-- Active AI Provider & Model Diagnostics (Read-Only) -->
+      <div class="playground-section" :aria-label="t('playground.providerDiag.aria')">
+        <div class="playground-section__label">
+          <span>{{ t('playground.providerDiag.title') }}</span>
+          <button
+            type="button"
+            class="playground-section__reset"
+            :disabled="intelligenceDiagnostics.providerCatalog.loading"
+            @click="emit('refresh-providers')"
+          >
+            {{
+              intelligenceDiagnostics.providerCatalog.loading
+                ? t('common.refreshing')
+                : t('common.refresh')
+            }}
+          </button>
         </div>
 
-        <!-- Active AI Provider & Model Diagnostics (Read-Only) -->
-        <div class="playground-section" aria-label="Active AI Provider and Model diagnostics">
-          <div class="playground-section__label">
-            <span>Active AI Provider &amp; Model</span>
-            <button
-              type="button"
-              class="playground-section__reset"
-              :disabled="intelligenceDiagnostics.providerCatalog.loading"
-              @click="emit('refresh-providers')"
-            >
-              {{ intelligenceDiagnostics.providerCatalog.loading ? 'Refreshing…' : 'Refresh' }}
-            </button>
+        <div v-if="activeProviderDescriptor" class="playground-provider-summary">
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.provider') }}</span>
+            <strong>{{ activeProviderDescriptor.name }}</strong>
           </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.model') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ activeProviderDescriptor.modelDisplayName }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.apiModelId') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ activeProviderDescriptor.model
+              }}<template v-if="activeProviderDescriptor.thinkingLevel">
+                · {{ activeProviderDescriptor.thinkingLevel }}</template
+              >
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.configReadiness') }}</span>
+            <span
+              class="playground-provider-badge"
+              :class="`playground-provider-badge--${activeProviderDescriptor.configurationStatus}`"
+            >
+              {{
+                t('playground.providerDiag.localTag', {
+                  status: formatReadinessLabel(activeProviderDescriptor.configurationStatus),
+                })
+              }}
+            </span>
+          </div>
+          <div v-if="activeModelDescriptor" class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.modelReadiness') }}</span>
+            <span
+              class="playground-provider-badge"
+              :class="
+                activeModelDescriptor.available
+                  ? 'playground-provider-badge--ready'
+                  : 'playground-provider-badge--unconfigured'
+              "
+            >
+              {{
+                activeModelDescriptor.available
+                  ? t('settings.assistant.available')
+                  : t('settings.assistant.unavailable')
+              }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.providerDiag.startupDefault') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'gemini' }}
+            </span>
+          </div>
+          <div
+            v-if="intelligenceDiagnostics.lastRequestDiagnostics"
+            class="playground-provider-summary__row"
+          >
+            <span>{{ t('playground.providerDiag.lastRequest') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ intelligenceDiagnostics.lastRequestDiagnostics.totalDurationMs }}ms
+              <template v-if="intelligenceDiagnostics.lastRequestDiagnostics.errorCode">
+                · {{ intelligenceDiagnostics.lastRequestDiagnostics.errorCode }}
+              </template>
+              <template v-else-if="intelligenceDiagnostics.lastUsage">
+                · in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} / out
+                {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—' }}
+                <template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
+                  / thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}
+                </template>
+              </template>
+            </span>
+          </div>
+          <p
+            v-if="activeModelDescriptor?.quota"
+            class="playground-provider-summary__hint"
+          >
+            <strong>{{ t('playground.providerDiag.informationalNotePrefix') }}</strong>
+            {{ activeModelDescriptor.quota.freeTierNote }}
+          </p>
+          <p class="playground-provider-summary__hint">
+            {{ t('playground.providerDiag.managedInSettingsPrefix') }}
+            <strong>{{ t('playground.providerDiag.managedInSettingsPath') }}</strong
+            >.
+          </p>
+        </div>
 
-          <div v-if="activeProviderDescriptor" class="playground-provider-summary">
+        <p v-else class="playground-note">
+          {{
+            intelligenceDiagnostics.providerCatalog.loading
+              ? t('playground.providerDiag.loadingStatus')
+              : t('playground.providerDiag.unavailableStatus')
+          }}
+        </p>
+
+        <button
+          type="button"
+          class="playground-action-btn playground-action-btn--full"
+          @click="emit('open-ai-settings')"
+        >
+          {{ t('playground.providerDiag.openSettingsBtn') }}
+        </button>
+      </div>
+
+      <!-- Cloudflare Diagnostics -->
+      <div class="playground-section" :aria-label="t('playground.cloudflare.aria')">
+        <div class="playground-section__label">
+          <span>{{ t('playground.cloudflare.title') }}</span>
+          <button
+            type="button"
+            class="playground-section__reset"
+            :disabled="
+              intelligenceDiagnostics.cloudflareDiagnostics.loading || isCloudflareBusy
+            "
+            @click="emit('refresh-cloudflare-diagnostics')"
+          >
+            {{
+              intelligenceDiagnostics.cloudflareDiagnostics.loading
+                ? t('common.refreshing')
+                : t('common.refresh')
+            }}
+          </button>
+        </div>
+
+        <p
+          v-if="activeProviderDescriptor?.id === 'cloudflare-workers-ai'"
+          class="playground-provider-summary__hint"
+        >
+          {{ t('playground.cloudflare.workersAiDirectNote') }}
+        </p>
+
+        <template v-if="cloudflareDiagSnapshot">
+          <div class="playground-provider-summary">
             <div class="playground-provider-summary__row">
-              <span>Provider</span>
-              <strong>{{ activeProviderDescriptor.name }}</strong>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Model</span>
+              <span>{{ t('playground.cloudflare.configuredModel') }}</span>
               <span class="playground-diag-row__mono">
-                {{ activeProviderDescriptor.modelDisplayName }}
+                {{ cloudflareDiagSnapshot.configuredModel }}
               </span>
             </div>
             <div class="playground-provider-summary__row">
-              <span>API Model ID</span>
-              <span class="playground-diag-row__mono">
-                {{ activeProviderDescriptor.model
-                }}<template v-if="activeProviderDescriptor.thinkingLevel">
-                  · {{ activeProviderDescriptor.thinkingLevel }}</template
-                >
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Config Readiness</span>
+              <span>{{ t('playground.cloudflare.localConfig') }}</span>
               <span
                 class="playground-provider-badge"
-                :class="`playground-provider-badge--${activeProviderDescriptor.configurationStatus}`"
+                :class="`playground-provider-badge--${cloudflareDiagSnapshot.gatewayReadiness.status}`"
               >
-                {{ formatReadinessLabel(activeProviderDescriptor.configurationStatus) }} (local)
+                {{
+                  t('playground.providerDiag.localTag', {
+                    status: formatReadinessLabel(
+                      cloudflareDiagSnapshot.gatewayReadiness.status,
+                    ),
+                  })
+                }}
               </span>
             </div>
-            <div v-if="activeModelDescriptor" class="playground-provider-summary__row">
-              <span>Model Readiness</span>
+            <div class="playground-provider-summary__row">
+              <span>{{ t('playground.cloudflare.upstreamInference') }}</span>
               <span
                 class="playground-provider-badge"
                 :class="
-                  activeModelDescriptor.available
-                    ? 'playground-provider-badge--ready'
+                  cloudflareDiagSnapshot.minimalProbe
+                    ? cloudflareDiagSnapshot.minimalProbe.ok
+                      ? 'playground-provider-badge--ready'
+                      : 'playground-provider-badge--error'
                     : 'playground-provider-badge--unconfigured'
                 "
               >
-                {{ activeModelDescriptor.available ? 'Available' : 'Unavailable' }}
+                {{
+                  cloudflareDiagSnapshot.minimalProbe
+                    ? cloudflareDiagSnapshot.minimalProbe.ok
+                      ? t('playground.cloudflare.verifiedMs', {
+                          ms: cloudflareDiagSnapshot.minimalProbe.durationMs,
+                        })
+                      : t('playground.cloudflare.failedStatus', {
+                          status: cloudflareDiagSnapshot.minimalProbe.httpStatus ?? 'net',
+                        })
+                    : t('playground.cloudflare.notTested')
+                }}
+              </span>
+            </div>
+
+            <template v-if="cloudflareDiagSnapshot.lastRequest">
+              <div class="playground-diag-divider" aria-hidden="true" />
+              <div class="playground-provider-summary__row">
+                <span>{{ t('playground.cloudflare.lastHttpCode') }}</span>
+                <span class="playground-diag-row__mono">
+                  {{ cloudflareDiagSnapshot.lastRequest.httpStatus ?? '—'
+                  }}<template v-if="cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode">
+                    · {{ cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode }}</template
+                  >
+                  ({{ cloudflareDiagSnapshot.lastRequest.durationMs }}ms)
+                </span>
+              </div>
+              <div
+                v-if="cloudflareDiagSnapshot.lastRequest.category"
+                class="playground-provider-summary__row"
+              >
+                <span>{{ t('playground.cloudflare.classification') }}</span>
+                <strong>
+                  {{ formatCloudflareCategory(cloudflareDiagSnapshot.lastRequest.category) }}
+                </strong>
+              </div>
+              <div
+                v-if="cloudflareDiagSnapshot.lastRequest.responseContentType"
+                class="playground-provider-summary__row"
+              >
+                <span>{{ t('playground.cloudflare.contentType') }}</span>
+                <span class="playground-diag-row__mono">
+                  {{ cloudflareDiagSnapshot.lastRequest.responseContentType.split(';')[0] }}
+                </span>
+              </div>
+              <p
+                class="playground-cf-detail"
+                :class="{
+                  'playground-cf-detail--error': !cloudflareDiagSnapshot.lastRequest.ok,
+                }"
+              >
+                {{ cloudflareDiagSnapshot.lastRequest.sanitizedMessage }}
+              </p>
+            </template>
+          </div>
+
+          <div class="playground-grid">
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="!cloudflareDiagSnapshot.gatewayReadiness.configured || isCloudflareBusy"
+              @click="emit('run-cloudflare-diagnostic-test', 'minimal')"
+            >
+              {{
+                intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'minimal'
+                  ? t('common.testing')
+                  : t('playground.cloudflare.runMinimalTest')
+              }}
+            </button>
+            <button
+              type="button"
+              class="playground-action-btn"
+              :disabled="!canTestCloudflareParams"
+              :title="t('playground.cloudflare.testAllParamsTitle')"
+              @click="emit('run-cloudflare-diagnostic-test', 'parameters')"
+            >
+              {{
+                intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'parameters'
+                  ? t('common.testing')
+                  : t('playground.cloudflare.testAllParams')
+              }}
+            </button>
+          </div>
+
+          <div class="playground-cf-params">
+            <div
+              v-for="paramKey in CLOUDFLARE_PARAM_KEYS"
+              :key="paramKey"
+              class="playground-cf-param-row"
+            >
+              <div class="playground-cf-param-row__head">
+                <code class="playground-cf-param-row__key">{{ paramKey }}</code>
+                <div class="playground-cf-param-row__actions">
+                  <span
+                    class="playground-provider-badge"
+                    :class="
+                      !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
+                        ? 'playground-provider-badge--unconfigured'
+                        : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
+                          ? 'playground-provider-badge--ready'
+                          : 'playground-provider-badge--error'
+                    "
+                  >
+                    {{
+                      intelligenceDiagnostics.cloudflareDiagnostics.runningMode === paramKey
+                        ? t('common.testing')
+                        : !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
+                          ? t('playground.cloudflare.untested')
+                          : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
+                            ? t('playground.cloudflare.okStatus', {
+                                status:
+                                  cloudflareDiagSnapshot.parameterCompatibility[paramKey]
+                                    .httpStatus ?? 200,
+                              })
+                            : t('playground.cloudflare.rejectedStatus', {
+                                status:
+                                  cloudflareDiagSnapshot.parameterCompatibility[paramKey]
+                                    .httpStatus ?? 'err',
+                              })
+                    }}
+                  </span>
+                  <button
+                    type="button"
+                    class="playground-section__reset"
+                    :disabled="!canTestCloudflareParams"
+                    @click="emit('run-cloudflare-diagnostic-test', paramKey)"
+                  >
+                    {{ t('common.test') }}
+                  </button>
+                </div>
+              </div>
+              <p
+                v-if="
+                  cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested &&
+                  !cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported &&
+                  cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage
+                "
+                class="playground-cf-param-row__msg"
+              >
+                <template
+                  v-if="cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode"
+                >
+                  [{{
+                    cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode
+                  }}]
+                </template>
+                {{ cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage }}
+              </p>
+            </div>
+          </div>
+
+          <p
+            v-if="!cloudflareDiagSnapshot.minimalProbe?.ok"
+            class="playground-provider-summary__hint"
+          >
+            {{ t('playground.cloudflare.minimalTestHint') }}
+          </p>
+        </template>
+
+        <p v-else class="playground-note">
+          {{
+            intelligenceDiagnostics.cloudflareDiagnostics.loading
+              ? t('playground.cloudflare.loading')
+              : t('playground.cloudflare.unavailable')
+          }}
+        </p>
+
+        <div
+          v-if="intelligenceDiagnostics.cloudflareDiagnostics.error"
+          class="playground-provider-error"
+          role="alert"
+        >
+          {{ intelligenceDiagnostics.cloudflareDiagnostics.error }}
+        </div>
+      </div>
+
+      <!-- Context Monitoring (Developer Telemetry) -->
+      <div class="playground-section" :aria-label="t('playground.contextMonitoring.aria')">
+        <div class="playground-section__label">
+          <span>{{ t('playground.contextMonitoring.title') }}</span>
+          <span
+            v-if="contextOverviewSnapshot"
+            class="playground-provider-badge"
+            :class="{
+              'playground-provider-badge--ready':
+                contextOverviewSnapshot.capacity.utilizationStatus === 'normal',
+              'playground-provider-badge--unconfigured':
+                contextOverviewSnapshot.capacity.utilizationStatus === 'elevated' ||
+                contextOverviewSnapshot.capacity.utilizationStatus === 'high' ||
+                contextOverviewSnapshot.capacity.utilizationStatus === 'unknown',
+              'playground-provider-badge--error':
+                contextOverviewSnapshot.capacity.utilizationStatus === 'critical' ||
+                contextOverviewSnapshot.capacity.utilizationStatus === 'exceeded',
+            }"
+          >
+            {{
+              contextOverviewSnapshot.capacity.exceeded
+                ? t('playground.contextMonitoring.overflow', {
+                    tokens: formatContextNumber(contextOverviewSnapshot.capacity.overflowTokens),
+                  })
+                : contextOverviewSnapshot.capacity.utilizationPercent !== null
+                  ? formatPercentValue(contextOverviewSnapshot.capacity.utilizationPercent, 1)
+                  : t('common.unknown')
+            }}
+          </span>
+        </div>
+
+        <div v-if="contextOverviewSnapshot" class="playground-provider-summary">
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.chatReq') }}</span>
+            <span
+              class="playground-diag-row__mono"
+              :title="`${contextOverviewSnapshot.conversationId} · ${contextOverviewSnapshot.requestId}`"
+            >
+              {{ contextOverviewSnapshot.conversationId }} · {{ contextOverviewSnapshot.requestId }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.modeConf') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ contextOverviewSnapshot.diagnostics.estimationMode }} ·
+              {{ contextOverviewSnapshot.diagnostics.confidence }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.windowMaxOut') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ formatContextNumber(contextOverviewSnapshot.capabilities.contextWindowTokens) }} /
+              {{ formatContextNumber(contextOverviewSnapshot.capabilities.maxOutputTokens) }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.usableResRem') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ formatContextNumber(contextOverviewSnapshot.capacity.usableInputTokens) }} /
+              {{ formatContextNumber(contextOverviewSnapshot.capacity.reservedOutputTokens) }} /
+              {{ formatContextNumber(contextOverviewSnapshot.capacity.availableInputTokens) }}
+            </span>
+          </div>
+
+          <div class="playground-diag-divider" aria-hidden="true" />
+
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.l1Identity') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ formatShortMetric(contextOverviewSnapshot.contextComposition.characterIdentity) }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.l2Emotion') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ formatShortMetric(contextOverviewSnapshot.contextComposition.emotionalContext) }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.l3Conversation') }}</span>
+            <span class="playground-diag-row__mono">
+              {{
+                formatShortMetric(
+                  contextOverviewSnapshot.contextComposition.currentConversation,
+                )
+              }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.l4UserContext') }}</span>
+            <span class="playground-diag-row__mono">
+              {{ formatShortMetric(contextOverviewSnapshot.contextComposition.userContext) }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.addtlInstr') }}</span>
+            <span class="playground-diag-row__mono">
+              {{
+                formatShortMetric(
+                  contextOverviewSnapshot.contextComposition.additionalInstructions,
+                )
+              }}
+            </span>
+          </div>
+          <div class="playground-provider-summary__row">
+            <strong>{{ t('playground.contextMonitoring.estInputTotal') }}</strong>
+            <strong class="playground-diag-row__mono">
+              {{
+                formatShortMetric(
+                  contextOverviewSnapshot.contextComposition.totalEstimatedInputTokens,
+                )
+              }}
+            </strong>
+          </div>
+
+          <template v-if="latestContextSnapshot">
+            <div class="playground-diag-divider" aria-hidden="true" />
+            <div class="playground-provider-summary__row">
+              <span>{{ t('playground.contextMonitoring.lastReq') }}</span>
+              <span class="playground-diag-row__mono">
+                {{ latestContextSnapshot.requestId }} ·
+                {{
+                  latestContextSnapshot.diagnostics.requestDurationMs !== null
+                    ? `${latestContextSnapshot.diagnostics.requestDurationMs}ms`
+                    : '—'
+                }}
               </span>
             </div>
             <div class="playground-provider-summary__row">
-              <span>Startup Default</span>
+              <span>{{ t('playground.contextMonitoring.actVsEstIn') }}</span>
               <span class="playground-diag-row__mono">
-                {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'gemini' }}
+                {{ formatShortMetric(latestContextSnapshot.usage.inputTokens) }} vs
+                {{
+                  formatShortMetric(
+                    latestContextSnapshot.contextComposition.totalEstimatedInputTokens,
+                  )
+                }}
               </span>
             </div>
-            <div
-              v-if="intelligenceDiagnostics.lastRequestDiagnostics"
-              class="playground-provider-summary__row"
-            >
-              <span>Last Request</span>
+            <div class="playground-provider-summary__row">
+              <span>{{ t('playground.contextMonitoring.outThinkTot') }}</span>
               <span class="playground-diag-row__mono">
-                {{ intelligenceDiagnostics.lastRequestDiagnostics.totalDurationMs }}ms
-                <template v-if="intelligenceDiagnostics.lastRequestDiagnostics.errorCode">
-                  · {{ intelligenceDiagnostics.lastRequestDiagnostics.errorCode }}
-                </template>
-                <template v-else-if="intelligenceDiagnostics.lastUsage">
-                  · in {{ intelligenceDiagnostics.lastUsage.inputTokens ?? '—' }} / out
-                  {{ intelligenceDiagnostics.lastUsage.outputTokens ?? '—' }}
-                  <template v-if="intelligenceDiagnostics.lastUsage.thinkingTokens !== null">
-                    / thk {{ intelligenceDiagnostics.lastUsage.thinkingTokens }}
-                  </template>
-                </template>
+                {{ formatContextNumber(latestContextSnapshot.usage.outputTokens.value) }} /
+                {{ formatContextNumber(latestContextSnapshot.usage.thinkingTokens.value) }} /
+                {{ formatContextNumber(latestContextSnapshot.usage.totalTokens.value) }}
+                ({{ formatSourceShort(latestContextSnapshot.usage.totalTokens.source) }})
               </span>
             </div>
-            <p
-              v-if="activeModelDescriptor?.quota"
-              class="playground-provider-summary__hint"
+          </template>
+
+          <div class="playground-diag-divider" aria-hidden="true" />
+          <div class="playground-provider-summary__row">
+            <span>{{ t('playground.contextMonitoring.capabilities') }}</span>
+            <button
+              type="button"
+              class="playground-section__reset"
+              :aria-expanded="showMonitoringCapabilities"
+              @click="showMonitoringCapabilities = !showMonitoringCapabilities"
             >
-              <strong>Informational note (not live quota):</strong>
-              {{ activeModelDescriptor.quota.freeTierNote }}
-            </p>
-            <p class="playground-provider-summary__hint">
-              AI provider and model selection is managed in
-              <strong>Application Settings → AI Assistant</strong>.
-            </p>
+              {{ showMonitoringCapabilities ? t('common.hide') : t('common.details') }}
+            </button>
           </div>
 
-          <p v-else class="playground-note">
-            {{
-              intelligenceDiagnostics.providerCatalog.loading
-                ? 'Loading active AI provider status…'
-                : 'Backend provider status unavailable.'
-            }}
-          </p>
+          <div v-if="showMonitoringCapabilities" class="playground-context-details">
+            <div>
+              source={{ contextOverviewSnapshot.capabilities.capabilitySource }} · usageReporting={{
+                contextOverviewSnapshot.capabilities.supportsUsageReporting ? 'yes' : 'no'
+              }}
+              · mode={{ contextOverviewSnapshot.capabilities.tokenEstimationMode }}
+            </div>
+            <div v-if="contextOverviewSnapshot.capabilities.capabilityNote">
+              {{ contextOverviewSnapshot.capabilities.capabilityNote }}
+            </div>
+            <div
+              v-for="(note, idx) in contextOverviewSnapshot.diagnostics.notes"
+              :key="idx"
+            >
+              • {{ note }}
+            </div>
+          </div>
+        </div>
 
+        <p v-else class="playground-note">
+          {{ t('playground.contextMonitoring.unavailable') }}
+        </p>
+      </div>
+
+      <!-- Companion Intelligence Controls -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.intelligence.title') }}</span>
+          <span class="playground-section__meta">
+            {{
+              intelligenceDiagnostics.providerMode === 'real'
+                ? t('playground.intelligence.proxy')
+                : t('playground.intelligence.mock')
+            }}
+          </span>
+        </div>
+
+        <div class="playground-triggers playground-triggers--5">
           <button
+            v-for="profile in PERSONALITY_PROFILES"
+            :key="profile.id"
             type="button"
-            class="playground-action-btn playground-action-btn--full"
-            @click="emit('open-ai-settings')"
+            class="playground-action-btn"
+            :class="{ 'playground-action-btn--active': personalityId === profile.id }"
+            :title="profile.description"
+            @click="emit('select-personality', profile.id)"
           >
-            Open Settings → AI Assistant
+            {{ t(`playground.intelligence.personalities.${profile.id}`) }}
           </button>
         </div>
 
-        <!-- Cloudflare Diagnostics -->
-        <div class="playground-section" aria-label="Cloudflare AI Gateway diagnostics">
-          <div class="playground-section__label">
-            <span>Cloudflare Diagnostics</span>
-            <button
-              type="button"
-              class="playground-section__reset"
-              :disabled="
-                intelligenceDiagnostics.cloudflareDiagnostics.loading || isCloudflareBusy
-              "
-              @click="emit('refresh-cloudflare-diagnostics')"
-            >
-              {{ intelligenceDiagnostics.cloudflareDiagnostics.loading ? 'Refreshing…' : 'Refresh' }}
-            </button>
-          </div>
-
-          <p
-            v-if="activeProviderDescriptor?.id === 'cloudflare-workers-ai'"
-            class="playground-provider-summary__hint"
+        <div class="playground-grid">
+          <button
+            type="button"
+            class="playground-action-btn"
+            :class="{
+              'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'mock',
+            }"
+            @click="emit('select-provider-mode', 'mock')"
           >
-            Cloudflare Workers AI runs directly with account credentials and does not require AI
-            Gateway probes below.
-          </p>
-
-          <template v-if="cloudflareDiagSnapshot">
-            <div class="playground-provider-summary">
-              <div class="playground-provider-summary__row">
-                <span>Configured Model</span>
-                <span class="playground-diag-row__mono">
-                  {{ cloudflareDiagSnapshot.configuredModel }}
-                </span>
-              </div>
-              <div class="playground-provider-summary__row">
-                <span>Local Config</span>
-                <span
-                  class="playground-provider-badge"
-                  :class="`playground-provider-badge--${cloudflareDiagSnapshot.gatewayReadiness.status}`"
-                >
-                  {{ formatReadinessLabel(cloudflareDiagSnapshot.gatewayReadiness.status) }}
-                  (local)
-                </span>
-              </div>
-              <div class="playground-provider-summary__row">
-                <span>Upstream Inference</span>
-                <span
-                  class="playground-provider-badge"
-                  :class="
-                    cloudflareDiagSnapshot.minimalProbe
-                      ? cloudflareDiagSnapshot.minimalProbe.ok
-                        ? 'playground-provider-badge--ready'
-                        : 'playground-provider-badge--error'
-                      : 'playground-provider-badge--unconfigured'
-                  "
-                >
-                  {{
-                    cloudflareDiagSnapshot.minimalProbe
-                      ? cloudflareDiagSnapshot.minimalProbe.ok
-                        ? `Verified (${cloudflareDiagSnapshot.minimalProbe.durationMs}ms)`
-                        : `Failed (${cloudflareDiagSnapshot.minimalProbe.httpStatus ?? 'net'})`
-                      : 'Not tested'
-                  }}
-                </span>
-              </div>
-
-              <template v-if="cloudflareDiagSnapshot.lastRequest">
-                <div class="playground-diag-divider" aria-hidden="true" />
-                <div class="playground-provider-summary__row">
-                  <span>Last HTTP / Code</span>
-                  <span class="playground-diag-row__mono">
-                    {{ cloudflareDiagSnapshot.lastRequest.httpStatus ?? '—'
-                    }}<template v-if="cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode">
-                      · {{ cloudflareDiagSnapshot.lastRequest.cloudflareErrorCode }}</template
-                    >
-                    ({{ cloudflareDiagSnapshot.lastRequest.durationMs }}ms)
-                  </span>
-                </div>
-                <div
-                  v-if="cloudflareDiagSnapshot.lastRequest.category"
-                  class="playground-provider-summary__row"
-                >
-                  <span>Classification</span>
-                  <strong>
-                    {{ formatCloudflareCategory(cloudflareDiagSnapshot.lastRequest.category) }}
-                  </strong>
-                </div>
-                <div
-                  v-if="cloudflareDiagSnapshot.lastRequest.responseContentType"
-                  class="playground-provider-summary__row"
-                >
-                  <span>Content-Type</span>
-                  <span class="playground-diag-row__mono">
-                    {{ cloudflareDiagSnapshot.lastRequest.responseContentType.split(';')[0] }}
-                  </span>
-                </div>
-                <p
-                  class="playground-cf-detail"
-                  :class="{
-                    'playground-cf-detail--error': !cloudflareDiagSnapshot.lastRequest.ok,
-                  }"
-                >
-                  {{ cloudflareDiagSnapshot.lastRequest.sanitizedMessage }}
-                </p>
-              </template>
-            </div>
-
-            <div class="playground-grid">
-              <button
-                type="button"
-                class="playground-action-btn"
-                :disabled="!cloudflareDiagSnapshot.gatewayReadiness.configured || isCloudflareBusy"
-                @click="emit('run-cloudflare-diagnostic-test', 'minimal')"
-              >
-                {{
-                  intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'minimal'
-                    ? 'Testing…'
-                    : 'Run Minimal Test'
-                }}
-              </button>
-              <button
-                type="button"
-                class="playground-action-btn"
-                :disabled="!canTestCloudflareParams"
-                title="Tests temperature, max_tokens, and response_format independently after minimal test succeeds"
-                @click="emit('run-cloudflare-diagnostic-test', 'parameters')"
-              >
-                {{
-                  intelligenceDiagnostics.cloudflareDiagnostics.runningMode === 'parameters'
-                    ? 'Testing…'
-                    : 'Test All Params'
-                }}
-              </button>
-            </div>
-
-            <div class="playground-cf-params">
-              <div
-                v-for="paramKey in CLOUDFLARE_PARAM_KEYS"
-                :key="paramKey"
-                class="playground-cf-param-row"
-              >
-                <div class="playground-cf-param-row__head">
-                  <code class="playground-cf-param-row__key">{{ paramKey }}</code>
-                  <div class="playground-cf-param-row__actions">
-                    <span
-                      class="playground-provider-badge"
-                      :class="
-                        !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
-                          ? 'playground-provider-badge--unconfigured'
-                          : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
-                            ? 'playground-provider-badge--ready'
-                            : 'playground-provider-badge--error'
-                      "
-                    >
-                      {{
-                        intelligenceDiagnostics.cloudflareDiagnostics.runningMode === paramKey
-                          ? 'Testing…'
-                          : !cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested
-                            ? 'Untested'
-                            : cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported
-                              ? `OK (${cloudflareDiagSnapshot.parameterCompatibility[paramKey].httpStatus ?? 200})`
-                              : `Rejected (${cloudflareDiagSnapshot.parameterCompatibility[paramKey].httpStatus ?? 'err'})`
-                      }}
-                    </span>
-                    <button
-                      type="button"
-                      class="playground-section__reset"
-                      :disabled="!canTestCloudflareParams"
-                      @click="emit('run-cloudflare-diagnostic-test', paramKey)"
-                    >
-                      Test
-                    </button>
-                  </div>
-                </div>
-                <p
-                  v-if="
-                    cloudflareDiagSnapshot.parameterCompatibility[paramKey].tested &&
-                    !cloudflareDiagSnapshot.parameterCompatibility[paramKey].supported &&
-                    cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage
-                  "
-                  class="playground-cf-param-row__msg"
-                >
-                  <template
-                    v-if="cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode"
-                  >
-                    [{{
-                      cloudflareDiagSnapshot.parameterCompatibility[paramKey].cloudflareErrorCode
-                    }}]
-                  </template>
-                  {{ cloudflareDiagSnapshot.parameterCompatibility[paramKey].sanitizedMessage }}
-                </p>
-              </div>
-            </div>
-
-            <p
-              v-if="!cloudflareDiagSnapshot.minimalProbe?.ok"
-              class="playground-provider-summary__hint"
-            >
-              Run Minimal Test first (model + 1 user message, no optional params) to verify
-              upstream inference before isolating parameter compatibility. Does not modify chats or
-              character state.
-            </p>
-          </template>
-
-          <p v-else class="playground-note">
-            {{
-              intelligenceDiagnostics.cloudflareDiagnostics.loading
-                ? 'Loading Cloudflare diagnostics…'
-                : 'Cloudflare diagnostics unavailable.'
+            {{ t('playground.intelligence.mockProvider') }}
+          </button>
+          <button
+            type="button"
+            class="playground-action-btn"
+            :class="{
+              'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'real',
+            }"
+            @click="emit('select-provider-mode', 'real')"
+          >
+            {{ t('playground.intelligence.realBackend')
+            }}{{
+              intelligenceDiagnostics.backend.activeProvider
+                ? ` (${intelligenceDiagnostics.backend.activeProvider})`
+                : ''
             }}
-          </p>
+          </button>
+        </div>
 
-          <div
-            v-if="intelligenceDiagnostics.cloudflareDiagnostics.error"
-            class="playground-provider-error"
-            role="alert"
+        <div class="playground-triggers playground-triggers--4">
+          <button
+            v-for="size in CONTEXT_WINDOW_OPTIONS"
+            :key="size"
+            type="button"
+            class="playground-action-btn"
+            :class="{
+              'playground-action-btn--active':
+                intelligenceDiagnostics.contextWindowSize === size,
+            }"
+            @click="emit('select-context-window', size)"
           >
-            {{ intelligenceDiagnostics.cloudflareDiagnostics.error }}
-          </div>
+            {{ t('playground.intelligence.winOption', { size }) }}
+          </button>
         </div>
 
-        <!-- Context Monitoring (Developer Telemetry) -->
-        <div class="playground-section" aria-label="Context Monitoring developer diagnostics">
-          <div class="playground-section__label">
-            <span>Context Monitoring</span>
-            <span
-              v-if="contextOverviewSnapshot"
-              class="playground-provider-badge"
-              :class="{
-                'playground-provider-badge--ready':
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'normal',
-                'playground-provider-badge--unconfigured':
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'elevated' ||
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'high' ||
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'unknown',
-                'playground-provider-badge--error':
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'critical' ||
-                  contextOverviewSnapshot.capacity.utilizationStatus === 'exceeded',
-              }"
-            >
-              {{
-                contextOverviewSnapshot.capacity.exceeded
-                  ? `OVERFLOW +${formatContextNumber(contextOverviewSnapshot.capacity.overflowTokens)}`
-                  : contextOverviewSnapshot.capacity.utilizationPercent !== null
-                    ? `${contextOverviewSnapshot.capacity.utilizationPercent.toFixed(1)}%`
-                    : 'Unknown'
-              }}
-            </span>
-          </div>
-
-          <div v-if="contextOverviewSnapshot" class="playground-provider-summary">
-            <div class="playground-provider-summary__row">
-              <span>Chat / Req</span>
-              <span
-                class="playground-diag-row__mono"
-                :title="`${contextOverviewSnapshot.conversationId} · ${contextOverviewSnapshot.requestId}`"
-              >
-                {{ contextOverviewSnapshot.conversationId }} · {{ contextOverviewSnapshot.requestId }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Mode / Conf</span>
-              <span class="playground-diag-row__mono">
-                {{ contextOverviewSnapshot.diagnostics.estimationMode }} ·
-                {{ contextOverviewSnapshot.diagnostics.confidence }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Window / Max Out</span>
-              <span class="playground-diag-row__mono">
-                {{ formatContextNumber(contextOverviewSnapshot.capabilities.contextWindowTokens) }} /
-                {{ formatContextNumber(contextOverviewSnapshot.capabilities.maxOutputTokens) }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Usable / Res / Rem</span>
-              <span class="playground-diag-row__mono">
-                {{ formatContextNumber(contextOverviewSnapshot.capacity.usableInputTokens) }} /
-                {{ formatContextNumber(contextOverviewSnapshot.capacity.reservedOutputTokens) }} /
-                {{ formatContextNumber(contextOverviewSnapshot.capacity.availableInputTokens) }}
-              </span>
-            </div>
-
-            <div class="playground-diag-divider" aria-hidden="true" />
-
-            <div class="playground-provider-summary__row">
-              <span>L1 Identity</span>
-              <span class="playground-diag-row__mono">
-                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.characterIdentity) }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>L2 Emotion</span>
-              <span class="playground-diag-row__mono">
-                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.emotionalContext) }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>L3 Conversation</span>
-              <span class="playground-diag-row__mono">
-                {{
-                  formatShortMetric(
-                    contextOverviewSnapshot.contextComposition.currentConversation,
-                  )
-                }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>L4 User Context</span>
-              <span class="playground-diag-row__mono">
-                {{ formatShortMetric(contextOverviewSnapshot.contextComposition.userContext) }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <span>Addtl Instr</span>
-              <span class="playground-diag-row__mono">
-                {{
-                  formatShortMetric(
-                    contextOverviewSnapshot.contextComposition.additionalInstructions,
-                  )
-                }}
-              </span>
-            </div>
-            <div class="playground-provider-summary__row">
-              <strong>Est Input Total</strong>
-              <strong class="playground-diag-row__mono">
-                {{
-                  formatShortMetric(
-                    contextOverviewSnapshot.contextComposition.totalEstimatedInputTokens,
-                  )
-                }}
-              </strong>
-            </div>
-
-            <template v-if="latestContextSnapshot">
-              <div class="playground-diag-divider" aria-hidden="true" />
-              <div class="playground-provider-summary__row">
-                <span>Last Req</span>
-                <span class="playground-diag-row__mono">
-                  {{ latestContextSnapshot.requestId }} ·
-                  {{
-                    latestContextSnapshot.diagnostics.requestDurationMs !== null
-                      ? `${latestContextSnapshot.diagnostics.requestDurationMs}ms`
-                      : '—'
-                  }}
-                </span>
-              </div>
-              <div class="playground-provider-summary__row">
-                <span>Act vs Est In</span>
-                <span class="playground-diag-row__mono">
-                  {{ formatShortMetric(latestContextSnapshot.usage.inputTokens) }} vs
-                  {{
-                    formatShortMetric(
-                      latestContextSnapshot.contextComposition.totalEstimatedInputTokens,
-                    )
-                  }}
-                </span>
-              </div>
-              <div class="playground-provider-summary__row">
-                <span>Out / Think / Tot</span>
-                <span class="playground-diag-row__mono">
-                  {{ formatContextNumber(latestContextSnapshot.usage.outputTokens.value) }} /
-                  {{ formatContextNumber(latestContextSnapshot.usage.thinkingTokens.value) }} /
-                  {{ formatContextNumber(latestContextSnapshot.usage.totalTokens.value) }}
-                  ({{ formatSourceShort(latestContextSnapshot.usage.totalTokens.source) }})
-                </span>
-              </div>
-            </template>
-
-            <div class="playground-diag-divider" aria-hidden="true" />
-            <div class="playground-provider-summary__row">
-              <span>Capabilities</span>
-              <button
-                type="button"
-                class="playground-section__reset"
-                :aria-expanded="showMonitoringCapabilities"
-                @click="showMonitoringCapabilities = !showMonitoringCapabilities"
-              >
-                {{ showMonitoringCapabilities ? 'Hide' : 'Details' }}
-              </button>
-            </div>
-
-            <div v-if="showMonitoringCapabilities" class="playground-context-details">
-              <div>
-                source={{ contextOverviewSnapshot.capabilities.capabilitySource }} · usageReporting={{
-                  contextOverviewSnapshot.capabilities.supportsUsageReporting ? 'yes' : 'no'
-                }}
-                · mode={{ contextOverviewSnapshot.capabilities.tokenEstimationMode }}
-              </div>
-              <div v-if="contextOverviewSnapshot.capabilities.capabilityNote">
-                {{ contextOverviewSnapshot.capabilities.capabilityNote }}
-              </div>
-              <div
-                v-for="(note, idx) in contextOverviewSnapshot.diagnostics.notes"
-                :key="idx"
-              >
-                • {{ note }}
-              </div>
-            </div>
-          </div>
-
-          <p v-else class="playground-note">
-            Context monitoring snapshot unavailable for active state.
-          </p>
-        </div>
-
-        <!-- Companion Intelligence Controls -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Companion Intelligence</span>
-            <span class="playground-section__meta">
-              {{ intelligenceDiagnostics.providerMode === 'real' ? 'Proxy' : 'Mock' }}
-            </span>
-          </div>
-
-          <div class="playground-triggers playground-triggers--5">
-            <button
-              v-for="profile in PERSONALITY_PROFILES"
-              :key="profile.id"
-              type="button"
-              class="playground-action-btn"
-              :class="{ 'playground-action-btn--active': personalityId === profile.id }"
-              :title="profile.description"
-              @click="emit('select-personality', profile.id)"
-            >
-              {{ profile.name }}
-            </button>
-          </div>
-
-          <div class="playground-grid">
-            <button
-              type="button"
-              class="playground-action-btn"
-              :class="{
-                'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'mock',
-              }"
-              @click="emit('select-provider-mode', 'mock')"
-            >
-              Mock Provider
-            </button>
-            <button
-              type="button"
-              class="playground-action-btn"
-              :class="{
-                'playground-action-btn--active': intelligenceDiagnostics.providerMode === 'real',
-              }"
-              @click="emit('select-provider-mode', 'real')"
-            >
-              Real Backend{{
-                intelligenceDiagnostics.backend.activeProvider
-                  ? ` (${intelligenceDiagnostics.backend.activeProvider})`
-                  : ''
-              }}
-            </button>
-          </div>
-
-          <div class="playground-triggers playground-triggers--4">
-            <button
-              v-for="size in CONTEXT_WINDOW_OPTIONS"
-              :key="size"
-              type="button"
-              class="playground-action-btn"
-              :class="{
-                'playground-action-btn--active':
-                  intelligenceDiagnostics.contextWindowSize === size,
-              }"
-              @click="emit('select-context-window', size)"
-            >
-              Win {{ size }}
-            </button>
-          </div>
-
-          <select
-            v-if="intelligenceDiagnostics.providerMode === 'mock'"
-            :value="mockFaultMode"
-            class="playground-select"
-            aria-label="Mock provider fault simulation"
-            @change="handleMockFaultChange"
+        <select
+          v-if="intelligenceDiagnostics.providerMode === 'mock'"
+          :value="mockFaultMode"
+          class="playground-select"
+          :aria-label="t('playground.intelligence.mockFaultAria')"
+          @change="handleMockFaultChange"
+        >
+          <option
+            v-for="faultVal in MOCK_FAULT_VALUES"
+            :key="faultVal"
+            :value="faultVal"
           >
-            <option
-              v-for="opt in MOCK_FAULT_OPTIONS"
-              :key="opt.value"
-              :value="opt.value"
-            >
-              {{ opt.label }}
-            </option>
-          </select>
+            {{ t(`playground.intelligence.mockFaults.${faultVal}`) }}
+          </option>
+        </select>
 
-          <p
-            v-else-if="intelligenceDiagnostics.configurationNote"
-            class="playground-note"
+        <p
+          v-else-if="intelligenceDiagnostics.configurationNote"
+          class="playground-note"
+        >
+          {{ intelligenceDiagnostics.configurationNote }}
+        </p>
+      </div>
+
+      <!-- Test Messages -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.testConversation.title') }}</span>
+        </div>
+        <div class="playground-triggers playground-triggers--4">
+          <button
+            v-for="sample in testMessages"
+            :key="sample.key"
+            type="button"
+            class="playground-action-btn"
+            :title="sample.text"
+            @click="emit('send-test-message', sample.text)"
           >
-            {{ intelligenceDiagnostics.configurationNote }}
-          </p>
+            {{ sample.label }}
+          </button>
         </div>
-
-        <!-- Test Messages -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Test Conversation</span>
-          </div>
-          <div class="playground-triggers playground-triggers--4">
-            <button
-              v-for="sample in TEST_MESSAGES"
-              :key="sample.label"
-              type="button"
-              class="playground-action-btn"
-              :title="sample.text"
-              @click="emit('send-test-message', sample.text)"
-            >
-              {{ sample.label }}
-            </button>
-          </div>
-          <form class="playground-inline-row" @submit.prevent="handleSendCustomMessage">
-            <input
-              v-model="customTestMessage"
-              type="text"
-              class="playground-input"
-              placeholder="Send test message…"
-              maxlength="120"
-            />
-            <button
-              type="submit"
-              class="playground-action-btn playground-action-btn--fit"
-              :disabled="!customTestMessage.trim()"
-            >
-              Send
-            </button>
-          </form>
-        </div>
-
-        <!-- Mood -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>Mood</span>
-            <button
-              v-if="pinnedMood !== null"
-              type="button"
-              class="playground-section__reset"
-              @click="emit('select-mood', null)"
-            >
-              Locked · Auto
-            </button>
-            <span v-else class="playground-section__meta">Auto</span>
-          </div>
-
-          <div class="playground-grid">
-            <button
-              v-for="moodKey in ALL_CHARACTER_MOODS"
-              :key="moodKey"
-              type="button"
-              class="playground-chip-btn"
-              :class="{
-                'playground-chip-btn--active': activeMood === moodKey,
-                'playground-chip-btn--pinned': pinnedMood === moodKey,
-              }"
-              @click="handleMoodClick(moodKey)"
-            >
-              {{ CHARACTER_MOOD_MAP[moodKey].label }}
-            </button>
-          </div>
-        </div>
-
-        <!-- State -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <span>State</span>
-            <button
-              v-if="pinnedState !== null"
-              type="button"
-              class="playground-section__reset"
-              @click="emit('select-state', null)"
-            >
-              Locked · Auto
-            </button>
-            <span v-else class="playground-section__meta">Auto</span>
-          </div>
-
-          <div class="playground-grid">
-            <button
-              v-for="stateKey in ALL_CHARACTER_STATES"
-              :key="stateKey"
-              type="button"
-              class="playground-chip-btn"
-              :class="{
-                'playground-chip-btn--active': activeState === stateKey,
-                'playground-chip-btn--pinned': pinnedState === stateKey,
-              }"
-              :disabled="isDragging"
-              @click="handleStateClick(stateKey)"
-            >
-              {{ CHARACTER_STATUS_MAP[stateKey].label }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Animation Intensity -->
-        <div class="playground-section">
-          <div class="playground-section__label">
-            <label for="gramy-intensity-slider">Animation Intensity</label>
-            <span class="playground-section__value">
-              {{ animationIntensity.toFixed(2) }}×
-            </span>
-          </div>
+        <form class="playground-inline-row" @submit.prevent="handleSendCustomMessage">
           <input
-            id="gramy-intensity-slider"
-            type="range"
-            min="0.4"
-            max="1.8"
-            step="0.05"
-            :value="animationIntensity"
-            class="playground-slider"
-            @input="handleIntensityInput"
+            v-model="customTestMessage"
+            type="text"
+            class="playground-input"
+            :placeholder="t('playground.testConversation.placeholder')"
+            maxlength="120"
           />
+          <button
+            type="submit"
+            class="playground-action-btn playground-action-btn--fit"
+            :disabled="!customTestMessage.trim()"
+          >
+            {{ t('common.send') }}
+          </button>
+        </form>
+      </div>
+
+      <!-- Mood -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.moodSection.title') }}</span>
+          <button
+            v-if="pinnedMood !== null"
+            type="button"
+            class="playground-section__reset"
+            @click="emit('select-mood', null)"
+          >
+            {{ t('playground.moodSection.lockedAuto') }}
+          </button>
+          <span v-else class="playground-section__meta">{{ t('common.auto') }}</span>
         </div>
+
+        <div class="playground-grid">
+          <button
+            v-for="moodKey in ALL_CHARACTER_MOODS"
+            :key="moodKey"
+            type="button"
+            class="playground-chip-btn"
+            :class="{
+              'playground-chip-btn--active': activeMood === moodKey,
+              'playground-chip-btn--pinned': pinnedMood === moodKey,
+            }"
+            @click="handleMoodClick(moodKey)"
+          >
+            {{ t(`character.moods.${moodKey}`) }}
+          </button>
+        </div>
+      </div>
+
+      <!-- State -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <span>{{ t('playground.stateSection.title') }}</span>
+          <button
+            v-if="pinnedState !== null"
+            type="button"
+            class="playground-section__reset"
+            @click="emit('select-state', null)"
+          >
+            {{ t('playground.stateSection.lockedAuto') }}
+          </button>
+          <span v-else class="playground-section__meta">{{ t('common.auto') }}</span>
+        </div>
+
+        <div class="playground-grid">
+          <button
+            v-for="stateKey in ALL_CHARACTER_STATES"
+            :key="stateKey"
+            type="button"
+            class="playground-chip-btn"
+            :class="{
+              'playground-chip-btn--active': activeState === stateKey,
+              'playground-chip-btn--pinned': pinnedState === stateKey,
+            }"
+            :disabled="isDragging"
+            @click="handleStateClick(stateKey)"
+          >
+            {{ t(`character.states.${stateKey}`) }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Animation Intensity -->
+      <div class="playground-section">
+        <div class="playground-section__label">
+          <label for="gramy-intensity-slider">{{ t('playground.animationIntensity') }}</label>
+          <span class="playground-section__value">
+            {{ n(animationIntensity, 'decimal2') }}×
+          </span>
+        </div>
+        <input
+          id="gramy-intensity-slider"
+          type="range"
+          min="0.4"
+          max="1.8"
+          step="0.05"
+          :value="animationIntensity"
+          class="playground-slider"
+          @input="handleIntensityInput"
+        />
+      </div>
     </div>
   </aside>
 </template>
@@ -2113,6 +2190,7 @@ onUnmounted(() => {
 }
 
 .playground-action-btn {
+  min-width: 0;
   height: 32px;
   padding: 0 6px;
   border-radius: 8px;
@@ -2122,6 +2200,8 @@ onUnmounted(() => {
   font-size: 0.72rem;
   font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition:
     background-color $duration-fast $ease-out-expo,

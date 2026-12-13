@@ -44,7 +44,7 @@ const WARMUP_HTML_PAGE = `<!doctype html>
 const TEST_SETTINGS: AppSettings = {
   general: {
     characterName: 'Gramy',
-    language: 'English',
+    language: 'en',
     appearance: 'dark',
     soundEffects: true,
   },

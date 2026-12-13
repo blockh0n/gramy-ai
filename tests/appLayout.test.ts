@@ -132,7 +132,10 @@ test('Stage 1 layout architecture enforces permanent Primary & push-based Sideba
     homeView,
     /<div class="home-header__left">[\s\S]*?aria-controls="app-sidebar-region"/,
   );
-  assert.match(homeView, /:aria-label="layout\.sidebarOpen\.value \? 'Close sidebar' : 'Open sidebar'"/);
+  assert.match(
+    homeView,
+    /:aria-label="[\s\S]*?layout\.sidebarOpen\.value \? t\('navigation\.closeSidebar'\) : t\('navigation\.openSidebar'\)/,
+  );
   assert.match(homeView, /:aria-expanded="layout\.sidebarOpen\.value"/);
 
   // AppLayout owns both permanent regions with synchronized transition & reduced motion

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { RouterView, useRoute } from 'vue-router';
+import { DEFAULT_CONVERSATION_TITLE } from '@/composables/useConversations';
 import { useLayerSwipeBack } from '@/composables/useLayerSwipeBack';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
@@ -12,9 +14,18 @@ import SidebarNavigationContent from './SidebarNavigationContent.vue';
 import SidebarSurfaceLayer from './SidebarSurfaceLayer.vue';
 import SidebarUserProfile from './SidebarUserProfile.vue';
 
+const { t } = useI18n();
 const route = useRoute();
 const { layout, conversations, appSettings, character } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
+
+const pendingUndoTitle = computed(() => {
+  const title = conversations.pendingUndo.value?.session.title;
+  if (!title || title === DEFAULT_CONVERSATION_TITLE) {
+    return t('conversations.newConversation');
+  }
+  return title;
+});
 
 const secondaryLayerRef = ref<HTMLElement | null>(null);
 
@@ -77,7 +88,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="sidebar-workspace" aria-label="Sidebar workspace">
+  <div class="sidebar-workspace" :aria-label="t('navigation.sidebarWorkspace')">
     <div
       class="navigation-layer"
       :aria-hidden="isSecondaryActive || undefined"
@@ -104,19 +115,19 @@ onUnmounted(() => {
           aria-live="polite"
         >
           <span class="sidebar-workspace__undo-text">
-            Deleted “{{ conversations.pendingUndo.value.session.title }}”
+            {{ t('notifications.conversationDeleted', { title: pendingUndoTitle }) }}
           </span>
           <button
             type="button"
             class="sidebar-workspace__undo-action"
             @click="conversations.undoDelete()"
           >
-            Undo
+            {{ t('common.undo') }}
           </button>
           <button
             type="button"
             class="sidebar-workspace__undo-dismiss"
-            aria-label="Dismiss"
+            :aria-label="t('common.dismiss')"
             @click="conversations.dismissUndo()"
           >
             ×

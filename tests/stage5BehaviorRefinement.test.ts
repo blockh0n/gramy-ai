@@ -20,7 +20,7 @@ function createTestSettings(): AppSettings {
   return {
     general: {
       characterName: 'Gramy',
-      language: 'English',
+      language: 'en',
       appearance: 'dark',
       soundEffects: true,
     },

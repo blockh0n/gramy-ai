@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+
 interface Props {
   characterName: string;
 }
@@ -11,18 +13,20 @@ const emit = defineEmits<{
   (e: 'open-settings'): void;
   (e: 'open-playground'): void;
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
-  <section class="sidebar-app-menu" aria-label="Application menu">
+  <section class="sidebar-app-menu" :aria-label="t('navigation.applicationMenu')">
     <div class="sidebar-app-menu__top">
       <span class="sidebar-app-menu__brand">{{ characterName }} AI</span>
 
       <button
         type="button"
         class="sidebar-app-menu__close"
-        aria-label="Close sidebar"
-        title="Close sidebar"
+        :aria-label="t('navigation.closeSidebar')"
+        :title="t('navigation.closeSidebar')"
         @click="emit('close')"
       >
         <svg
@@ -41,7 +45,7 @@ const emit = defineEmits<{
       </button>
     </div>
 
-    <nav class="sidebar-app-menu__nav" aria-label="Workspace actions">
+    <nav class="sidebar-app-menu__nav" :aria-label="t('navigation.workspaceActions')">
       <button
         type="button"
         class="sidebar-app-menu__action sidebar-app-menu__action--primary"
@@ -61,7 +65,7 @@ const emit = defineEmits<{
           <path d="M12 5v14" />
           <path d="M5 12h14" />
         </svg>
-        <span>New conversation</span>
+        <span>{{ t('navigation.newConversation') }}</span>
       </button>
 
       <button
@@ -82,10 +86,10 @@ const emit = defineEmits<{
         >
           <circle cx="12" cy="12" r="3" />
           <path
-            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
           />
         </svg>
-        <span>Settings</span>
+        <span>{{ t('navigation.settings') }}</span>
       </button>
 
       <button
@@ -114,7 +118,7 @@ const emit = defineEmits<{
           <line x1="10" y1="8" x2="14" y2="8" />
           <line x1="18" y1="16" x2="22" y2="16" />
         </svg>
-        <span>Playground</span>
+        <span>{{ t('navigation.playground') }}</span>
       </button>
     </nav>
   </section>

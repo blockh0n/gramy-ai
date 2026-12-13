@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { AppSettings, ThemeAppearance } from '@/types/settings';
 import { LANGUAGE_OPTIONS } from '@/data/subscriptionPlans';
 
@@ -8,11 +9,9 @@ interface Props {
 
 defineProps<Props>();
 
-const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
-  { id: 'dark', label: 'Dark' },
-  { id: 'light', label: 'Light' },
-  { id: 'system', label: 'System' },
-];
+const { t } = useI18n();
+
+const APPEARANCE_IDS: ThemeAppearance[] = ['dark', 'light', 'system'];
 </script>
 
 <template>
@@ -20,10 +19,10 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
         <label for="setting-char-name" class="setting-row__label">
-          Character name
+          {{ t('settings.general.characterName') }}
         </label>
         <p class="setting-row__desc">
-          Personalize how your companion introduces itself.
+          {{ t('settings.general.characterNameHint') }}
         </p>
       </div>
       <input
@@ -32,17 +31,17 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
         type="text"
         class="setting-input"
         maxlength="24"
-        placeholder="Gramy"
+        :placeholder="t('settings.general.characterNamePlaceholder')"
       />
     </div>
 
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
         <label for="setting-general-language" class="setting-row__label">
-          Language
+          {{ t('settings.general.language') }}
         </label>
         <p class="setting-row__desc">
-          Preferred interface and companion language.
+          {{ t('settings.general.languageHint') }}
         </p>
       </div>
       <select
@@ -50,40 +49,46 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
         v-model="settings.general.language"
         class="setting-select setting-select--full"
       >
-        <option v-for="lang in LANGUAGE_OPTIONS" :key="lang" :value="lang">
-          {{ lang }}
+        <option v-for="lang in LANGUAGE_OPTIONS" :key="lang.id" :value="lang.id">
+          {{ lang.nativeName }}
         </option>
       </select>
     </div>
 
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">Appearance</span>
+        <span class="setting-row__label">{{ t('settings.general.appearance') }}</span>
         <p class="setting-row__desc">
-          Switch between dark, light, or your system appearance.
+          {{ t('settings.general.appearanceHint') }}
         </p>
       </div>
-      <div class="segmented-control" role="radiogroup" aria-label="Appearance">
+      <div
+        class="segmented-control"
+        role="radiogroup"
+        :aria-label="t('settings.general.appearance')"
+      >
         <button
-          v-for="opt in APPEARANCE_OPTIONS"
-          :key="opt.id"
+          v-for="optId in APPEARANCE_IDS"
+          :key="optId"
           type="button"
+          role="radio"
+          :aria-checked="settings.general.appearance === optId"
           class="segmented-control__btn"
           :class="{
-            'segmented-control__btn--active': settings.general.appearance === opt.id,
+            'segmented-control__btn--active': settings.general.appearance === optId,
           }"
-          @click="settings.general.appearance = opt.id"
+          @click="settings.general.appearance = optId"
         >
-          {{ opt.label }}
+          {{ t(`settings.appearance.${optId}`) }}
         </button>
       </div>
     </div>
 
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Sound effects</span>
+        <span class="setting-row__label">{{ t('settings.general.soundEffects') }}</span>
         <p class="setting-row__desc">
-          Soft audio cues when entering or leaving voice mode.
+          {{ t('settings.general.soundEffectsHint') }}
         </p>
       </div>
       <button
@@ -92,7 +97,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
         class="toggle-switch"
         :class="{ 'toggle-switch--on': settings.general.soundEffects }"
         :aria-checked="settings.general.soundEffects"
-        aria-label="Toggle sound effects"
+        :aria-label="t('settings.general.toggleSoundAria')"
         @click="settings.general.soundEffects = !settings.general.soundEffects"
       >
         <span class="toggle-switch__thumb" />
@@ -195,7 +200,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
 
   &__btn {
     min-height: 36px;
-    padding: 0 10px;
+    padding: 4px 6px;
     border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
@@ -203,6 +208,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string }[] = [
     font-size: $font-size-xs;
     font-weight: 500;
     cursor: pointer;
+    overflow-wrap: anywhere;
     transition:
       background-color $duration-fast $ease-out-expo,
       color $duration-fast $ease-out-expo;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { VoiceDemoPhase } from '@/composables/useVoiceDemo';
 
 interface Props {
@@ -18,27 +19,28 @@ const emit = defineEmits<{
   (e: 'cancel'): void;
 }>();
 
+const { t } = useI18n();
 const BARS = [0, 1, 2, 3, 4, 5, 6];
 
 const phaseTitle = computed(() => {
   if (props.phase === 'listening') {
-    return `Listening · ${props.formattedDuration}`;
+    return t('voice.listening', { duration: props.formattedDuration });
   }
   if (props.phase === 'processing') {
-    return `${props.characterName} is thinking…`;
+    return t('voice.thinking', { name: props.characterName });
   }
   if (props.phase === 'speaking') {
-    return `Speaking · ${props.voiceName}`;
+    return t('voice.speaking', { voice: props.voiceName });
   }
-  return 'Voice mode';
+  return t('voice.modeLabel');
 });
 
 const phaseSubtext = computed(() => {
   if (props.phase === 'listening') {
-    return 'Simulated voice demo · tap Done when finished';
+    return t('voice.simulatedListeningNote');
   }
   if (props.phase === 'processing') {
-    return 'Processing simulated voice input';
+    return t('voice.processingInput');
   }
   if (props.phase === 'speaking' && props.transcript) {
     return `“${props.transcript}”`;
@@ -52,7 +54,7 @@ const phaseSubtext = computed(() => {
     class="voice-bar"
     :class="`voice-bar--${phase}`"
     role="region"
-    aria-label="Voice interaction controls"
+    :aria-label="t('voice.controlsLabel')"
   >
     <div class="voice-bar__wave" aria-hidden="true">
       <span
@@ -75,7 +77,7 @@ const phaseSubtext = computed(() => {
         v-if="phase === 'listening'"
         type="button"
         class="voice-bar__primary-btn"
-        aria-label="Finish listening and send"
+        :aria-label="t('voice.finishListening')"
         @click="emit('finish-listening')"
       >
         <svg
@@ -91,14 +93,14 @@ const phaseSubtext = computed(() => {
         >
           <path d="M20 6 9 17l-5-5" />
         </svg>
-        <span>Done</span>
+        <span>{{ t('common.done') }}</span>
       </button>
 
       <button
         v-else-if="phase === 'speaking'"
         type="button"
         class="voice-bar__primary-btn"
-        aria-label="Interrupt speaking and listen again"
+        :aria-label="t('voice.interruptSpeaking')"
         @click="emit('interrupt-speaking')"
       >
         <svg
@@ -110,14 +112,14 @@ const phaseSubtext = computed(() => {
         >
           <rect x="6" y="6" width="12" height="12" rx="2.5" />
         </svg>
-        <span>Stop</span>
+        <span>{{ t('common.stop') }}</span>
       </button>
 
       <button
         type="button"
         class="voice-bar__cancel-btn"
-        aria-label="Exit voice mode"
-        title="Exit voice mode"
+        :aria-label="t('voice.exitMode')"
+        :title="t('voice.exitMode')"
         @click="emit('cancel')"
       >
         <svg

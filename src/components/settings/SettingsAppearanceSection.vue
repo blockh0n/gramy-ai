@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { ThemeAppearance } from '@/types/settings';
 
 interface Props {
@@ -6,33 +8,48 @@ interface Props {
   resolvedTheme: 'dark' | 'light';
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
   (e: 'select-appearance', appearance: ThemeAppearance): void;
 }>();
 
-const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string; hint: string }[] = [
-  { id: 'dark', label: 'Dark', hint: 'Deep ambient night surface' },
-  { id: 'light', label: 'Light', hint: 'Crisp frosted daylight surface' },
-  { id: 'system', label: 'System', hint: 'Follows your OS color scheme' },
-];
+const { t } = useI18n();
+
+const appearanceOptions = computed<{ id: ThemeAppearance; label: string; hint: string }[]>(() => [
+  { id: 'dark', label: t('settings.appearance.dark'), hint: t('settings.appearance.darkHint') },
+  { id: 'light', label: t('settings.appearance.light'), hint: t('settings.appearance.lightHint') },
+  {
+    id: 'system',
+    label: t('settings.appearance.system'),
+    hint: t('settings.appearance.systemHint'),
+  },
+]);
+
+const resolvedThemeName = computed(() =>
+  props.resolvedTheme === 'dark'
+    ? t('settings.appearance.darkThemeName')
+    : t('settings.appearance.lightThemeName'),
+);
 </script>
 
 <template>
   <div class="settings-section">
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">Theme appearance</span>
+        <span class="setting-row__label">{{ t('settings.appearance.title') }}</span>
         <p class="setting-row__desc">
-          Switch between dark, light, or your system appearance. Currently displaying
-          <strong class="setting-row__highlight">{{ resolvedTheme }}</strong>.
+          {{ t('settings.appearance.description', { theme: resolvedThemeName }) }}
         </p>
       </div>
 
-      <div class="segmented-control" role="radiogroup" aria-label="Appearance">
+      <div
+        class="segmented-control"
+        role="radiogroup"
+        :aria-label="t('settings.categories.appearance')"
+      >
         <button
-          v-for="opt in APPEARANCE_OPTIONS"
+          v-for="opt in appearanceOptions"
           :key="opt.id"
           type="button"
           role="radio"
@@ -50,7 +67,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string; hint: string }[]
 
     <div class="appearance-cards">
       <button
-        v-for="opt in APPEARANCE_OPTIONS"
+        v-for="opt in appearanceOptions"
         :key="`card-${opt.id}`"
         type="button"
         class="appearance-card"
@@ -59,7 +76,9 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string; hint: string }[]
       >
         <div class="appearance-card__head">
           <span class="appearance-card__title">{{ opt.label }}</span>
-          <span v-if="appearance === opt.id" class="appearance-card__active">Active</span>
+          <span v-if="appearance === opt.id" class="appearance-card__active">
+            {{ t('common.active') }}
+          </span>
         </div>
         <span class="appearance-card__hint">{{ opt.hint }}</span>
       </button>
@@ -116,7 +135,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string; hint: string }[]
 
   &__btn {
     min-height: 36px;
-    padding: 0 10px;
+    padding: 4px 6px;
     border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
@@ -124,6 +143,7 @@ const APPEARANCE_OPTIONS: { id: ThemeAppearance; label: string; hint: string }[]
     font-size: $font-size-xs;
     font-weight: 500;
     cursor: pointer;
+    overflow-wrap: anywhere;
     transition:
       background-color $duration-fast $ease-out-expo,
       color $duration-fast $ease-out-expo;

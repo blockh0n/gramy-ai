@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { ChatSession } from '@/types/conversation';
-import { formatRelativeTimestamp } from '@/composables/useConversations';
+import { DEFAULT_CONVERSATION_TITLE } from '@/composables/useConversations';
+import { formatLocalizedRelativeTimestamp, type AppLocale } from '@/i18n';
 
 interface Props {
   isOpen: boolean;
@@ -18,6 +20,8 @@ const emit = defineEmits<{
   (e: 'delete-conversation', id: string): void;
 }>();
 
+const { t, locale } = useI18n();
+
 const openMenuId = ref<string | null>(null);
 const confirmDeleteId = ref<string | null>(null);
 const editingId = ref<string | null>(null);
@@ -28,8 +32,20 @@ const listRenameInputRef = ref<HTMLInputElement[] | HTMLInputElement | null>(nul
 
 let timeRefreshInterval: ReturnType<typeof setInterval> | null = null;
 
+function getDisplayTitle(session: ChatSession): string {
+  return session.title === DEFAULT_CONVERSATION_TITLE
+    ? t('conversations.newConversation')
+    : session.title;
+}
+
 function getRelativeTime(timestamp: number): string {
-  return formatRelativeTimestamp(timestamp, nowTick.value);
+  return formatLocalizedRelativeTimestamp(
+    timestamp,
+    locale.value as AppLocale,
+    (key, named, plural) =>
+      plural !== undefined ? t(key, named ?? {}, plural) : named ? t(key, named) : t(key),
+    nowTick.value,
+  );
 }
 
 function closeContextMenu(): void {
@@ -154,9 +170,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="conversation-nav" aria-label="Conversations">
+  <div class="conversation-nav" :aria-label="t('conversations.title')">
     <div class="conversation-nav__section-header">
-      <h2 class="conversation-nav__heading">Recent conversations</h2>
+      <h2 class="conversation-nav__heading">{{ t('conversations.recentLabel') }}</h2>
       <span v-if="sessions.length > 0" class="conversation-nav__count">
         {{ sessions.length }}
       </span>
@@ -164,13 +180,13 @@ onUnmounted(() => {
 
     <div class="conversation-nav__scroll">
       <div v-if="sessions.length === 0" class="conversation-nav__empty">
-        <p class="conversation-nav__empty-text">No conversations yet</p>
+        <p class="conversation-nav__empty-text">{{ t('conversations.emptyList') }}</p>
         <button
           type="button"
           class="conversation-nav__empty-cta"
           @click="emit('new-conversation')"
         >
-          New conversation
+          {{ t('conversations.newConversation') }}
         </button>
       </div>
 
@@ -195,7 +211,7 @@ onUnmounted(() => {
               type="text"
               class="conversation-nav__rename-input"
               maxlength="64"
-              aria-label="Rename conversation"
+              :aria-label="t('conversations.renameConversation')"
               @keydown.escape.stop.prevent="cancelRename"
               @blur="commitRename(session.id)"
             />
@@ -208,7 +224,7 @@ onUnmounted(() => {
               :aria-current="session.id === activeConversationId ? 'true' : undefined"
               @click="handleSelectRow(session)"
             >
-              <span class="conversation-row__title">{{ session.title }}</span>
+              <span class="conversation-row__title">{{ getDisplayTitle(session) }}</span>
               <span class="conversation-row__time">
                 {{ getRelativeTime(session.updatedAt) }}
               </span>
@@ -220,7 +236,7 @@ onUnmounted(() => {
                 class="conversation-row__menu-btn"
                 :aria-expanded="openMenuId === session.id"
                 aria-haspopup="menu"
-                :aria-label="`Options for ${session.title}`"
+                :aria-label="t('conversations.optionsFor', { title: getDisplayTitle(session) })"
                 @click.stop="toggleMenu(session.id)"
               >
                 <svg
@@ -243,21 +259,23 @@ onUnmounted(() => {
                 @click.stop
               >
                 <template v-if="confirmDeleteId === session.id">
-                  <p class="conversation-popover__confirm-text">Delete this chat?</p>
+                  <p class="conversation-popover__confirm-text">
+                    {{ t('conversations.deleteConfirm') }}
+                  </p>
                   <div class="conversation-popover__confirm-actions">
                     <button
                       type="button"
                       class="conversation-popover__btn conversation-popover__btn--danger"
                       @click="confirmDelete(session.id)"
                     >
-                      Delete
+                      {{ t('common.delete') }}
                     </button>
                     <button
                       type="button"
                       class="conversation-popover__btn"
                       @click="confirmDeleteId = null"
                     >
-                      Cancel
+                      {{ t('common.cancel') }}
                     </button>
                   </div>
                 </template>
@@ -269,7 +287,7 @@ onUnmounted(() => {
                     role="menuitem"
                     @click="startRename(session)"
                   >
-                    Rename
+                    {{ t('common.rename') }}
                   </button>
                   <button
                     type="button"
@@ -277,7 +295,7 @@ onUnmounted(() => {
                     role="menuitem"
                     @click="requestDeleteConfirmation(session.id)"
                   >
-                    Delete
+                    {{ t('common.delete') }}
                   </button>
                 </template>
               </div>
@@ -513,7 +531,7 @@ onUnmounted(() => {
   top: calc(100% + 4px);
   right: 4px;
   z-index: 30;
-  min-width: 138px;
+  min-width: 158px;
   padding: 5px;
   @include liquid-glass-elevated(12px);
   display: flex;

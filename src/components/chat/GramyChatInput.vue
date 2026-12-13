@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 interface Props {
   characterName?: string;
@@ -20,13 +21,17 @@ const emit = defineEmits<{
   (e: 'cancel'): void;
 }>();
 
+const { t } = useI18n();
+
 const draft = ref('');
 const isFocused = ref(false);
 const inputRef = ref<HTMLInputElement | null>(null);
 
 const canSubmit = computed(() => !props.isGenerating && draft.value.trim().length > 0);
 const placeholderText = computed(() =>
-  props.isGenerating ? `${props.characterName} is thinking…` : `Talk to ${props.characterName}...`,
+  props.isGenerating
+    ? t('conversations.thinkingPlaceholder', { name: props.characterName })
+    : t('conversations.inputPlaceholder', { name: props.characterName }),
 );
 
 function handleInput(event: Event): void {
@@ -88,8 +93,8 @@ function handleSubmit(): void {
         type="button"
         class="chat-input__mic"
         :disabled="isGenerating"
-        aria-label="Start voice interaction"
-        title="Voice mode"
+        :aria-label="t('conversations.startVoice')"
+        :title="t('conversations.voiceMode')"
         @click="emit('start-voice')"
       >
         <svg
@@ -113,8 +118,8 @@ function handleSubmit(): void {
         v-if="isGenerating"
         type="button"
         class="chat-input__cancel"
-        aria-label="Cancel response"
-        title="Cancel response"
+        :aria-label="t('conversations.cancelResponse')"
+        :title="t('conversations.cancelResponse')"
         @click="emit('cancel')"
       >
         <svg
@@ -133,7 +138,7 @@ function handleSubmit(): void {
         type="submit"
         class="chat-input__send"
         :disabled="!canSubmit"
-        aria-label="Send message"
+        :aria-label="t('conversations.sendMessage')"
       >
         <svg
           width="18"

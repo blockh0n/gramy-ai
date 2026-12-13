@@ -47,7 +47,7 @@ import type { AppSettings } from '@/types/settings';
 const TEST_SETTINGS: AppSettings = {
   general: {
     characterName: 'Gramy',
-    language: 'English',
+    language: 'en',
     appearance: 'dark',
     soundEffects: true,
   },
@@ -704,20 +704,20 @@ test('9. Settings Assistant route view, SettingsAssistantSection, and CharacterP
     path.resolve(process.cwd(), 'src/components/settings/SettingsAssistantSection.vue'),
     'utf8',
   );
-  assert.ok(settingsSource.includes('Context &amp; Usage'));
-  assert.ok(settingsSource.includes('Context Overview'));
-  assert.ok(settingsSource.includes('Context Composition'));
-  assert.ok(settingsSource.includes('Latest Request Usage'));
-  assert.ok(settingsSource.includes('Over budget'));
-  assert.ok(settingsSource.includes('Unavailable'));
+  assert.ok(settingsSource.includes("t('settings.assistant.contextUsageTitle')"));
+  assert.ok(settingsSource.includes("t('settings.assistant.contextOverview')"));
+  assert.ok(settingsSource.includes("t('settings.assistant.contextComposition')"));
+  assert.ok(settingsSource.includes("t('settings.assistant.latestRequestUsage')"));
+  assert.ok(settingsSource.includes("t('settings.assistant.overBudget'"));
+  assert.ok(settingsSource.includes("t('common.unavailable')"));
 
   const playgroundSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/ui/CharacterPlayground.vue'),
     'utf8',
   );
-  assert.ok(playgroundSource.includes('Context Monitoring'));
-  assert.ok(playgroundSource.includes('Act vs Est In'));
-  assert.ok(playgroundSource.includes('OVERFLOW'));
+  assert.ok(playgroundSource.includes("t('playground.contextMonitoring.title')"));
+  assert.ok(playgroundSource.includes("t('playground.contextMonitoring.actVsEstIn')"));
+  assert.ok(playgroundSource.includes("t('playground.contextMonitoring.overflow'"));
   // Preserve strict Settings vs Playground provider selection boundary
   assert.ok(!playgroundSource.includes('select-backend-provider'));
   assert.ok(!playgroundSource.includes('playground-provider-list'));

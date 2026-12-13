@@ -16,6 +16,12 @@ import type {
   ConversationWorkspaceDiagnostics,
   ConversationWorkspaceEvent,
 } from '@/types/conversation';
+import {
+  formatLocalizedMessageTimestamp,
+  formatLocalizedRelativeTimestamp,
+  getActiveI18nLocale,
+  type AppLocale,
+} from '@/i18n';
 
 export const DEFAULT_CONVERSATION_TITLE = 'New conversation';
 
@@ -142,58 +148,24 @@ export function generateConversationTitle(rawMessage: string): string {
 }
 
 /**
- * Formats conversation activity timestamps into concise relative labels.
+ * Formats conversation activity timestamps into concise locale-aware relative labels.
  */
-export function formatRelativeTimestamp(timestamp: number, nowMs = Date.now()): string {
-  const diffMs = Math.max(0, nowMs - timestamp);
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 45) {
-    return 'Just now';
-  }
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) {
-    return `${diffMin} min ago`;
-  }
-
-  const targetDate = new Date(timestamp);
-  const nowDate = new Date(nowMs);
-  const isSameDay =
-    targetDate.getFullYear() === nowDate.getFullYear() &&
-    targetDate.getMonth() === nowDate.getMonth() &&
-    targetDate.getDate() === nowDate.getDate();
-
-  if (isSameDay) {
-    const diffHours = Math.floor(diffMin / 60);
-    return `${diffHours} hr ago`;
-  }
-
-  const yesterday = new Date(nowDate);
-  yesterday.setDate(nowDate.getDate() - 1);
-  const isYesterday =
-    targetDate.getFullYear() === yesterday.getFullYear() &&
-    targetDate.getMonth() === yesterday.getMonth() &&
-    targetDate.getDate() === yesterday.getDate();
-
-  if (isYesterday) {
-    return 'Yesterday';
-  }
-
-  const sameYear = targetDate.getFullYear() === nowDate.getFullYear();
-  return targetDate.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+export function formatRelativeTimestamp(
+  timestamp: number,
+  nowMs = Date.now(),
+  locale: AppLocale = getActiveI18nLocale(),
+): string {
+  return formatLocalizedRelativeTimestamp(timestamp, locale, undefined, nowMs);
 }
 
 /**
- * Subtle clock timestamp for individual transcript entries.
+ * Subtle locale-aware clock timestamp for individual transcript entries.
  */
-export function formatMessageTimestamp(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+export function formatMessageTimestamp(
+  timestamp: number,
+  locale: AppLocale = getActiveI18nLocale(),
+): string {
+  return formatLocalizedMessageTimestamp(timestamp, locale);
 }
 
 export interface UseConversationsOptions {

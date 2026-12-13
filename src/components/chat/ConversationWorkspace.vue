@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { ChatSession } from '@/types/conversation';
-import { formatMessageTimestamp } from '@/composables/useConversations';
+import { DEFAULT_CONVERSATION_TITLE, formatMessageTimestamp } from '@/composables/useConversations';
+import type { AppLocale } from '@/i18n';
 
 interface Props {
   isOpen: boolean;
@@ -17,6 +19,14 @@ const emit = defineEmits<{
   (e: 'rename-conversation', id: string, title: string): void;
   (e: 'delete-conversation', id: string): void;
 }>();
+
+const { t, locale } = useI18n();
+
+const displayTitle = computed(() =>
+  props.activeConversation.title === DEFAULT_CONVERSATION_TITLE
+    ? t('conversations.newConversation')
+    : props.activeConversation.title,
+);
 
 const isMenuOpen = ref(false);
 const isConfirmingDelete = ref(false);
@@ -150,13 +160,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="focused-conversation" aria-label="Focused conversation">
+  <div class="focused-conversation" :aria-label="t('conversations.focusedConversation')">
     <header class="focused-conversation__header">
       <button
         type="button"
         class="focused-conversation__icon-btn"
-        aria-label="Back to navigation"
-        title="Back to navigation"
+        :aria-label="t('navigation.backToNavigation')"
+        :title="t('navigation.backToNavigation')"
         @click="emit('back')"
       >
         <svg
@@ -185,18 +195,14 @@ onUnmounted(() => {
           type="text"
           class="focused-conversation__rename-input"
           maxlength="64"
-          aria-label="Rename conversation"
+          :aria-label="t('conversations.renameConversation')"
           @keydown.escape.stop.prevent="cancelRename"
           @blur="commitRename"
         />
       </form>
 
-      <h2
-        v-else
-        class="focused-conversation__title"
-        :title="activeConversation.title"
-      >
-        {{ activeConversation.title }}
+      <h2 v-else class="focused-conversation__title" :title="displayTitle">
+        {{ displayTitle }}
       </h2>
 
       <div class="focused-conversation__actions">
@@ -206,8 +212,8 @@ onUnmounted(() => {
             class="focused-conversation__icon-btn"
             :aria-expanded="isMenuOpen"
             aria-haspopup="menu"
-            aria-label="Conversation options"
-            title="Conversation options"
+            :aria-label="t('conversations.conversationOptions')"
+            :title="t('conversations.conversationOptions')"
             @click.stop="toggleMenu"
           >
             <svg
@@ -230,21 +236,23 @@ onUnmounted(() => {
             @click.stop
           >
             <template v-if="isConfirmingDelete">
-              <p class="focused-conversation__confirm-text">Delete this chat?</p>
+              <p class="focused-conversation__confirm-text">
+                {{ t('conversations.deleteConfirm') }}
+              </p>
               <div class="focused-conversation__confirm-actions">
                 <button
                   type="button"
                   class="focused-conversation__popover-btn focused-conversation__popover-btn--danger"
                   @click="confirmDelete"
                 >
-                  Delete
+                  {{ t('common.delete') }}
                 </button>
                 <button
                   type="button"
                   class="focused-conversation__popover-btn"
                   @click="isConfirmingDelete = false"
                 >
-                  Cancel
+                  {{ t('common.cancel') }}
                 </button>
               </div>
             </template>
@@ -256,7 +264,7 @@ onUnmounted(() => {
                 role="menuitem"
                 @click="startRename"
               >
-                Rename
+                {{ t('common.rename') }}
               </button>
               <button
                 type="button"
@@ -264,7 +272,7 @@ onUnmounted(() => {
                 role="menuitem"
                 @click="isConfirmingDelete = true"
               >
-                Delete
+                {{ t('common.delete') }}
               </button>
             </template>
           </div>
@@ -273,8 +281,8 @@ onUnmounted(() => {
         <button
           type="button"
           class="focused-conversation__icon-btn"
-          aria-label="Close sidebar"
-          title="Close sidebar"
+          :aria-label="t('navigation.closeSidebar')"
+          :title="t('navigation.closeSidebar')"
           @click="emit('close')"
         >
           <svg
@@ -297,7 +305,7 @@ onUnmounted(() => {
     <div ref="transcriptListRef" class="focused-conversation__body">
       <div v-if="activeConversation.messages.length === 0" class="focused-conversation__empty">
         <p class="focused-conversation__empty-text">
-          Start chatting with {{ characterName }} below.
+          {{ t('conversations.emptyThread', { name: characterName }) }}
         </p>
       </div>
 
@@ -310,13 +318,13 @@ onUnmounted(() => {
         >
           <div class="transcript-entry__meta">
             <span class="transcript-entry__author">
-              {{ msg.role === 'user' ? 'You' : characterName }}
+              {{ msg.role === 'user' ? t('common.you') : characterName }}
             </span>
             <span v-if="msg.channel === 'voice'" class="transcript-entry__channel">
-              · Voice
+              · {{ t('conversations.voiceChannelTag') }}
             </span>
             <time class="transcript-entry__time">
-              {{ formatMessageTimestamp(msg.createdAt) }}
+              {{ formatMessageTimestamp(msg.createdAt, locale as AppLocale) }}
             </time>
           </div>
           <p class="transcript-entry__content">{{ msg.content }}</p>
@@ -425,7 +433,7 @@ onUnmounted(() => {
     top: calc(100% + 4px);
     right: 0;
     z-index: 30;
-    min-width: 138px;
+    min-width: 158px;
     padding: 5px;
     @include liquid-glass-elevated(12px);
     display: flex;

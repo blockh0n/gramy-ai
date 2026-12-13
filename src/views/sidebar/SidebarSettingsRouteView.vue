@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
+import { getLocaleNativeName } from '@/i18n';
 import { ROUTE_NAMES } from '@/router/types';
 
+const { t, n } = useI18n();
 const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
@@ -17,51 +20,56 @@ const activeProviderName = computed(() => {
 const surfaceItems = computed(() => [
   {
     routeName: ROUTE_NAMES.settingsGeneral,
-    label: 'General',
+    label: t('settings.categories.general'),
     value: appSettings.displayName.value,
   },
   {
     routeName: ROUTE_NAMES.settingsLanguage,
-    label: 'Language',
-    value: appSettings.settings.general.language,
+    label: t('settings.categories.language'),
+    value: getLocaleNativeName(appSettings.settings.general.language),
   },
   {
     routeName: ROUTE_NAMES.settingsAppearance,
-    label: 'Appearance',
-    value: appSettings.settings.general.appearance,
+    label: t('settings.categories.appearance'),
+    value: t(`settings.appearance.${appSettings.settings.general.appearance}`),
   },
   {
     routeName: ROUTE_NAMES.settingsCharacter,
-    label: 'Character',
-    value: `${appSettings.settings.character.animationIntensity.toFixed(1)}×`,
+    label: t('settings.categories.character'),
+    value: t('settings.character.summary', {
+      size: t(`settings.character.size.options.${appSettings.settings.character.characterSize}.label`),
+      intensity: n(appSettings.settings.character.animationIntensity, 'decimal1'),
+    }),
   },
   {
     routeName: ROUTE_NAMES.settingsVoice,
-    label: 'Voice',
-    value: appSettings.settings.voice.voiceResponsesEnabled ? 'On' : 'Muted',
+    label: t('settings.categories.voice'),
+    value: appSettings.settings.voice.voiceResponsesEnabled
+      ? t('common.on')
+      : t('common.muted'),
   },
   {
     routeName: ROUTE_NAMES.settingsAssistant,
-    label: 'AI Assistant',
+    label: t('settings.categories.assistant'),
     value: activeProviderName.value,
   },
   {
     routeName: ROUTE_NAMES.settingsSubscription,
-    label: 'Subscription',
-    value: appSettings.currentPlanMeta.value.name,
+    label: t('settings.categories.subscription'),
+    value: t(`settings.subscription.plans.${appSettings.settings.subscription.currentPlan}.name`),
   },
 ]);
 </script>
 
 <template>
-  <div class="sidebar-settings-route" aria-label="Settings navigation">
+  <div class="sidebar-settings-route" :aria-label="t('settings.navigationLabel')">
     <div class="sidebar-settings-route__base">
       <header class="sidebar-route-header">
         <button
           type="button"
           class="sidebar-route-header__icon-btn"
-          aria-label="Back to navigation"
-          title="Back to navigation"
+          :aria-label="t('navigation.backToNavigation')"
+          :title="t('navigation.backToNavigation')"
           @click="sidebarState.navigateBack()"
         >
           <svg
@@ -79,13 +87,13 @@ const surfaceItems = computed(() => [
           </svg>
         </button>
 
-        <h2 class="sidebar-route-header__title">Settings</h2>
+        <h2 class="sidebar-route-header__title">{{ t('settings.title') }}</h2>
 
         <button
           type="button"
           class="sidebar-route-header__icon-btn"
-          aria-label="Close sidebar"
-          title="Close sidebar"
+          :aria-label="t('navigation.closeSidebar')"
+          :title="t('navigation.closeSidebar')"
           @click="layout.closeSidebar()"
         >
           <svg
@@ -105,7 +113,7 @@ const surfaceItems = computed(() => [
       </header>
 
       <div class="sidebar-settings-route__body">
-        <nav class="sidebar-settings-route__list" aria-label="Settings categories">
+        <nav class="sidebar-settings-route__list" :aria-label="t('settings.categoriesLabel')">
           <RouterLink
             v-for="item in surfaceItems"
             :key="item.routeName"
@@ -213,12 +221,11 @@ const surfaceItems = computed(() => [
   }
 
   &__row-value {
-    max-width: 132px;
+    max-width: 148px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: $font-size-xs;
-    text-transform: capitalize;
   }
 }
 

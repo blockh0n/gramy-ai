@@ -699,8 +699,8 @@ test('12. Security boundaries, BackendProxyAIProvider model sync, and Settings/P
   );
   assert.ok(!playgroundSource.includes('select-backend-provider'));
   assert.ok(!playgroundSource.includes('playground-provider-list'));
-  assert.ok(playgroundSource.includes('Application Settings → AI Assistant'));
-  assert.ok(playgroundSource.includes('Cloudflare Diagnostics'));
+  assert.ok(playgroundSource.includes("t('playground.providerDiag.managedInSettingsPath')"));
+  assert.ok(playgroundSource.includes("t('playground.cloudflare.title')"));
 
   const settingsSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/settings/SettingsAssistantSection.vue'),
@@ -708,6 +708,6 @@ test('12. Security boundaries, BackendProxyAIProvider model sync, and Settings/P
   );
   assert.ok(settingsSource.includes('select-backend-provider'));
   assert.ok(settingsSource.includes('select-backend-model'));
-  assert.ok(settingsSource.includes('AI Provider'));
-  assert.ok(settingsSource.includes('AI Model'));
+  assert.ok(settingsSource.includes("t('settings.assistant.aiProvider')"));
+  assert.ok(settingsSource.includes("t('settings.assistant.aiModel')"));
 });

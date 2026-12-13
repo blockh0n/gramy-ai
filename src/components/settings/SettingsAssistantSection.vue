@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type {
   BackendProviderId,
   ProviderDescriptor,
@@ -12,7 +13,12 @@ import type {
   MetricValue,
 } from '../../../shared/contextMonitoring';
 import type { AIProviderMode, ProviderCatalogState } from '@/types/intelligence';
-import type { AppSettings, ResponseLength, ResponseStyle } from '@/types/settings';
+import type { AppLocale, AppSettings, ResponseLength, ResponseStyle } from '@/types/settings';
+import {
+  formatLocalizedNumber,
+  formatLocalizedPercent,
+  formatLocalizedTimeWithSeconds,
+} from '@/i18n';
 
 interface Props {
   settings: AppSettings;
@@ -34,18 +40,12 @@ const emit = defineEmits<{
   (e: 'refresh-providers'): void;
 }>();
 
-const STYLE_OPTIONS: { id: ResponseStyle; label: string; hint: string }[] = [
-  { id: 'friendly', label: 'Friendly', hint: 'Warm and approachable' },
-  { id: 'concise', label: 'Concise', hint: 'Direct and brief' },
-  { id: 'playful', label: 'Playful', hint: 'Lighthearted and curious' },
-  { id: 'thoughtful', label: 'Thoughtful', hint: 'Calm and reflective' },
-];
+const { t, locale } = useI18n();
 
-const LENGTH_OPTIONS: { id: ResponseLength; label: string }[] = [
-  { id: 'short', label: 'Short' },
-  { id: 'balanced', label: 'Balanced' },
-  { id: 'detailed', label: 'Detailed' },
-];
+const currentLocale = computed<AppLocale>(() => (locale.value === 'ru' ? 'ru' : 'en'));
+
+const STYLE_IDS: ResponseStyle[] = ['friendly', 'concise', 'playful', 'thoughtful'];
+const LENGTH_IDS: ResponseLength[] = ['short', 'balanced', 'detailed'];
 
 const activeProviderDescriptor = computed<ProviderDescriptor | null>(() => {
   const catalog = props.providerCatalog;
@@ -76,67 +76,58 @@ const isAiConfigBusy = computed<boolean>(
 function formatReadinessLabel(status: ProviderDescriptor['configurationStatus']): string {
   switch (status) {
     case 'ready':
-      return 'Ready';
+      return t('settings.assistant.ready');
     case 'unconfigured':
-      return 'Unconfigured';
+      return t('settings.assistant.unconfigured');
     default:
-      return 'Error';
+      return t('settings.assistant.error');
   }
 }
 
 function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return 'Unavailable';
+    return t('common.unavailable');
   }
-  return `${Math.round(value).toLocaleString()} tokens`;
+  return t('settings.assistant.tokenCount', {
+    count: formatLocalizedNumber(Math.round(value), currentLocale.value),
+  });
 }
 
 function formatCompactTokenValue(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return 'Unavailable';
+    return t('common.unavailable');
   }
-  return Math.round(value).toLocaleString();
+  return formatLocalizedNumber(Math.round(value), currentLocale.value);
+}
+
+function formatShortTokenCount(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return t('common.unavailable');
+  }
+  return t('settings.assistant.tokenCountShort', {
+    count: formatLocalizedNumber(Math.round(value), currentLocale.value),
+  });
+}
+
+function formatPct(value: number): string {
+  return formatLocalizedPercent(value, currentLocale.value, {
+    isPercentValue: true,
+    fractionDigits: 1,
+  });
 }
 
 function formatMetricSourceLabel(source: MetricSource): string {
-  switch (source) {
-    case 'actual':
-      return 'Actual';
-    case 'estimated':
-      return 'Estimated';
-    default:
-      return 'Unavailable';
-  }
+  return t(`settings.assistant.metricSource.${source}`);
 }
 
 function formatCapabilitySourceLabel(
   source: ContextMonitoringSnapshot['capabilities']['capabilitySource'],
 ): string {
-  switch (source) {
-    case 'verified':
-      return 'Verified';
-    case 'configured':
-      return 'Configured';
-    default:
-      return 'Unknown';
-  }
+  return t(`settings.assistant.capabilitySource.${source}`);
 }
 
 function formatUtilizationStatusLabel(status: ContextUtilizationStatus): string {
-  switch (status) {
-    case 'normal':
-      return 'Normal';
-    case 'elevated':
-      return 'Elevated';
-    case 'high':
-      return 'High';
-    case 'critical':
-      return 'Near limit';
-    case 'exceeded':
-      return 'Exceeded';
-    default:
-      return 'Unknown';
-  }
+  return t(`settings.assistant.utilizationStatus.${status}`);
 }
 
 const overviewAuthoritativeInput = computed<MetricValue>(() => {
@@ -172,11 +163,36 @@ const compositionRows = computed(() => {
   }
   const total = comp.totalEstimatedInputTokens.value;
   const items = [
-    { key: 'characterIdentity', label: 'Character Identity', metric: comp.characterIdentity, tone: 'identity' },
-    { key: 'emotionalContext', label: 'Emotional Context', metric: comp.emotionalContext, tone: 'emotion' },
-    { key: 'currentConversation', label: 'Current Conversation', metric: comp.currentConversation, tone: 'conversation' },
-    { key: 'userContext', label: 'User Context', metric: comp.userContext, tone: 'user' },
-    { key: 'additionalInstructions', label: 'Additional Instructions', metric: comp.additionalInstructions, tone: 'instructions' },
+    {
+      key: 'characterIdentity',
+      label: t('settings.assistant.layers.characterIdentity'),
+      metric: comp.characterIdentity,
+      tone: 'identity',
+    },
+    {
+      key: 'emotionalContext',
+      label: t('settings.assistant.layers.emotionalContext'),
+      metric: comp.emotionalContext,
+      tone: 'emotion',
+    },
+    {
+      key: 'currentConversation',
+      label: t('settings.assistant.layers.currentConversation'),
+      metric: comp.currentConversation,
+      tone: 'conversation',
+    },
+    {
+      key: 'userContext',
+      label: t('settings.assistant.layers.userContext'),
+      metric: comp.userContext,
+      tone: 'user',
+    },
+    {
+      key: 'additionalInstructions',
+      label: t('settings.assistant.layers.additionalInstructions'),
+      metric: comp.additionalInstructions,
+      tone: 'instructions',
+    },
   ];
   return items.map((item) => {
     const sharePercent =
@@ -196,19 +212,19 @@ const latestRequestUsageRows = computed(() => {
     return [];
   }
   return [
-    { key: 'input', label: 'Input tokens', metric: usage.inputTokens },
-    { key: 'output', label: 'Output tokens', metric: usage.outputTokens },
-    { key: 'thinking', label: 'Thinking / reasoning', metric: usage.thinkingTokens },
-    { key: 'total', label: 'Total tokens', metric: usage.totalTokens },
+    { key: 'input', label: t('settings.assistant.inputTokens'), metric: usage.inputTokens },
+    { key: 'output', label: t('settings.assistant.outputTokens'), metric: usage.outputTokens },
+    {
+      key: 'thinking',
+      label: t('settings.assistant.thinkingTokens'),
+      metric: usage.thinkingTokens,
+    },
+    { key: 'total', label: t('settings.assistant.totalTokens'), metric: usage.totalTokens },
   ];
 });
 
 function formatSnapshotTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return formatLocalizedTimeWithSeconds(iso, currentLocale.value);
 }
 
 function handleSelectProvider(provider: ProviderDescriptor): void {
@@ -242,23 +258,29 @@ function handleModelSelectChange(event: Event): void {
 <template>
   <div class="settings-section">
     <div v-if="providerCatalog" class="settings-section__header-row">
-      <span class="settings-section__sublabel">Runtime configuration</span>
+      <span class="settings-section__sublabel">
+        {{ t('settings.assistant.runtimeConfiguration') }}
+      </span>
       <button
         type="button"
         class="settings-link-btn"
         :disabled="providerCatalog.loading || isAiConfigBusy"
         @click="emit('refresh-providers')"
       >
-        {{ providerCatalog.loading ? 'Refreshing…' : 'Refresh status' }}
+        {{
+          providerCatalog.loading
+            ? t('settings.assistant.refreshing')
+            : t('settings.assistant.refreshStatus')
+        }}
       </button>
     </div>
 
     <!-- AI Provider -->
     <div v-if="providerCatalog" class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">AI Provider</span>
+        <span class="setting-row__label">{{ t('settings.assistant.aiProvider') }}</span>
         <p class="setting-row__desc">
-          Choose which server-side AI infrastructure handles companion replies.
+          {{ t('settings.assistant.aiProviderDesc') }}
         </p>
       </div>
 
@@ -266,7 +288,7 @@ function handleModelSelectChange(event: Event): void {
         v-if="providerCatalog.providers.length > 0"
         class="provider-list"
         role="radiogroup"
-        aria-label="AI Provider"
+        :aria-label="t('settings.assistant.aiProvider')"
       >
         <button
           v-for="provider in providerCatalog.providers"
@@ -296,9 +318,9 @@ function handleModelSelectChange(event: Event): void {
             >
               {{
                 providerCatalog.switchingTo === provider.id
-                  ? 'Switching…'
+                  ? t('settings.assistant.switching')
                   : providerCatalog.activeProvider === provider.id
-                    ? 'Active · Ready'
+                    ? t('settings.assistant.activeReady')
                     : formatReadinessLabel(provider.configurationStatus)
               }}
             </span>
@@ -313,8 +335,8 @@ function handleModelSelectChange(event: Event): void {
       <p v-else class="setting-row__desc">
         {{
           providerCatalog.loading
-            ? 'Loading server AI providers…'
-            : 'Unable to load AI providers from the backend.'
+            ? t('settings.assistant.loadingProviders')
+            : t('settings.assistant.unableToLoadProviders')
         }}
       </p>
     </div>
@@ -326,13 +348,19 @@ function handleModelSelectChange(event: Event): void {
     >
       <div class="setting-row__top-line">
         <div class="setting-row__info">
-          <label for="setting-ai-model" class="setting-row__label">AI Model</label>
+          <label for="setting-ai-model" class="setting-row__label">
+            {{ t('settings.assistant.aiModel') }}
+          </label>
           <p class="setting-row__desc">
-            Models available for {{ activeProviderDescriptor.name }}.
+            {{
+              t('settings.assistant.modelsAvailableFor', {
+                provider: activeProviderDescriptor.name,
+              })
+            }}
           </p>
         </div>
         <span v-if="providerCatalog.switchingModelId" class="setting-row__value">
-          Updating…
+          {{ t('settings.assistant.updating') }}
         </span>
       </div>
 
@@ -346,7 +374,7 @@ function handleModelSelectChange(event: Event): void {
             !providerCatalog.runtimeSwitchingEnabled ||
             isAiConfigBusy
           "
-          aria-label="AI Model"
+          :aria-label="t('settings.assistant.aiModel')"
           @change="handleModelSelectChange"
         >
           <option
@@ -377,7 +405,11 @@ function handleModelSelectChange(event: Event): void {
                   : 'status-badge--unconfigured'
               "
             >
-              {{ activeModelDescriptor.available ? 'Available' : 'Unavailable' }}
+              {{
+                activeModelDescriptor.available
+                  ? t('settings.assistant.available')
+                  : t('settings.assistant.unavailable')
+              }}
             </span>
           </div>
 
@@ -386,16 +418,22 @@ function handleModelSelectChange(event: Event): void {
           </p>
 
           <div class="model-detail-card__meta-row">
-            <span>Provider: {{ activeProviderDescriptor.name }}</span>
+            <span>
+              {{ t('settings.assistant.providerLine', { provider: activeProviderDescriptor.name }) }}
+            </span>
             <span v-if="activeProviderDescriptor.thinkingLevel">
-              Thinking: {{ activeProviderDescriptor.thinkingLevel }}
+              {{
+                t('settings.assistant.thinkingLine', {
+                  level: activeProviderDescriptor.thinkingLevel,
+                })
+              }}
             </span>
             <span>{{ activeModelDescriptor.availabilityNote }}</span>
           </div>
 
           <div v-if="activeModelDescriptor.quota" class="model-detail-card__quota">
             <span class="model-detail-card__quota-label">
-              Informational baseline · not live remaining quota
+              {{ t('settings.assistant.informationalBaseline') }}
             </span>
             <p>{{ activeModelDescriptor.quota.freeTierNote }}</p>
             <p v-if="activeModelDescriptor.quota.observedLimitsNote">
@@ -407,21 +445,20 @@ function handleModelSelectChange(event: Event): void {
 
       <div v-else class="model-detail-card">
         <div class="model-detail-card__header">
-          <span class="model-detail-card__name">Built-in local mock</span>
-          <span class="status-badge status-badge--ready">Local</span>
+          <span class="model-detail-card__name">{{ t('settings.assistant.localMockTitle') }}</span>
+          <span class="status-badge status-badge--ready">
+            {{ t('settings.assistant.localMockBadge') }}
+          </span>
         </div>
         <p class="model-detail-card__desc">
-          Mock Provider generates local responses for development and does not require an external
-          AI model.
+          {{ t('settings.assistant.localMockDesc') }}
         </p>
       </div>
 
       <p class="ai-settings-footnote">
-        Selection applies immediately to new messages and resets to server startup defaults on
-        restart.
+        {{ t('settings.assistant.runtimeFootnote') }}
         <template v-if="providerMode === 'mock'">
-          Client mock fault mode is active; choosing a provider or model here switches to live
-          backend routing.
+          {{ t('settings.assistant.runtimeFootnoteMock') }}
         </template>
       </p>
 
@@ -446,13 +483,12 @@ function handleModelSelectChange(event: Event): void {
     <!-- Context & Usage -->
     <div
       class="setting-row setting-row--stacked context-usage-section"
-      aria-label="Context and Usage monitoring"
+      :aria-label="t('settings.assistant.contextUsageAria')"
     >
       <div class="setting-row__info">
-        <span class="setting-row__label">Context &amp; Usage</span>
+        <span class="setting-row__label">{{ t('settings.assistant.contextUsageTitle') }}</span>
         <p class="setting-row__desc">
-          Observational view of model context window capacity, active 4-layer context composition,
-          and latest request token metrics.
+          {{ t('settings.assistant.contextUsageDesc') }}
         </p>
       </div>
 
@@ -460,19 +496,24 @@ function handleModelSelectChange(event: Event): void {
         <div class="context-card">
           <div class="context-card__header">
             <div class="context-card__title-group">
-              <span class="context-card__title">Context Overview</span>
+              <span class="context-card__title">{{ t('settings.assistant.contextOverview') }}</span>
               <span
                 class="context-pill"
                 :class="`context-pill--${contextOverview.capabilities.capabilitySource}`"
               >
-                Limits:
-                {{ formatCapabilitySourceLabel(contextOverview.capabilities.capabilitySource) }}
+                {{
+                  t('settings.assistant.limitsPrefix', {
+                    source: formatCapabilitySourceLabel(
+                      contextOverview.capabilities.capabilitySource,
+                    ),
+                  })
+                }}
               </span>
               <span
                 v-if="contextOverview.providerMode === 'mock'"
                 class="context-pill context-pill--mock"
               >
-                Mock Mode
+                {{ t('settings.assistant.mockMode') }}
               </span>
             </div>
             <span
@@ -490,7 +531,9 @@ function handleModelSelectChange(event: Event): void {
 
           <div class="context-progress">
             <div class="context-progress__top">
-              <span class="context-progress__label">Usable input budget</span>
+              <span class="context-progress__label">
+                {{ t('settings.assistant.usableInputBudget') }}
+              </span>
               <span
                 class="context-progress__pct"
                 :class="{
@@ -498,7 +541,7 @@ function handleModelSelectChange(event: Event): void {
                 }"
               >
                 <template v-if="contextOverview.capacity.utilizationStatus === 'unknown'">
-                  Utilization unavailable
+                  {{ t('settings.assistant.utilizationUnavailable') }}
                 </template>
                 <template
                   v-else-if="
@@ -506,17 +549,26 @@ function handleModelSelectChange(event: Event): void {
                     contextOverview.capacity.utilizationPercent !== null
                   "
                 >
-                  {{ contextOverview.capacity.utilizationPercent.toFixed(1) }}% · Over budget (+{{
-                    formatCompactTokenValue(contextOverview.capacity.overflowTokens)
-                  }})
+                  {{
+                    t('settings.assistant.overBudgetWithPct', {
+                      percent: formatPct(contextOverview.capacity.utilizationPercent),
+                      overflow: formatCompactTokenValue(contextOverview.capacity.overflowTokens),
+                    })
+                  }}
                 </template>
                 <template v-else-if="contextOverview.capacity.exceeded">
-                  Over budget (+{{
-                    formatCompactTokenValue(contextOverview.capacity.overflowTokens)
-                  }})
+                  {{
+                    t('settings.assistant.overBudget', {
+                      overflow: formatCompactTokenValue(contextOverview.capacity.overflowTokens),
+                    })
+                  }}
                 </template>
-                <template v-else>
-                  {{ contextOverview.capacity.utilizationPercent?.toFixed(1) }}% used
+                <template v-else-if="contextOverview.capacity.utilizationPercent !== null">
+                  {{
+                    t('settings.assistant.percentUsed', {
+                      percent: formatPct(contextOverview.capacity.utilizationPercent),
+                    })
+                  }}
                 </template>
               </span>
             </div>
@@ -537,7 +589,9 @@ function handleModelSelectChange(event: Event): void {
 
           <div class="context-metrics-grid">
             <div class="context-metric-tile">
-              <span class="context-metric-tile__label">Context window</span>
+              <span class="context-metric-tile__label">
+                {{ t('settings.assistant.contextWindow') }}
+              </span>
               <strong class="context-metric-tile__value">
                 {{ formatTokenCount(contextOverview.capacity.contextWindowTokens) }}
               </strong>
@@ -545,7 +599,9 @@ function handleModelSelectChange(event: Event): void {
 
             <div class="context-metric-tile">
               <div class="context-metric-tile__label-row">
-                <span class="context-metric-tile__label">Input usage</span>
+                <span class="context-metric-tile__label">
+                  {{ t('settings.assistant.inputUsage') }}
+                </span>
                 <span
                   class="context-source-tag"
                   :class="`context-source-tag--${overviewAuthoritativeInput.source}`"
@@ -559,14 +615,18 @@ function handleModelSelectChange(event: Event): void {
             </div>
 
             <div class="context-metric-tile">
-              <span class="context-metric-tile__label">Reserved output</span>
+              <span class="context-metric-tile__label">
+                {{ t('settings.assistant.reservedOutput') }}
+              </span>
               <strong class="context-metric-tile__value">
                 {{ formatTokenCount(contextOverview.capacity.reservedOutputTokens) }}
               </strong>
             </div>
 
             <div class="context-metric-tile">
-              <span class="context-metric-tile__label">Remaining usable</span>
+              <span class="context-metric-tile__label">
+                {{ t('settings.assistant.remainingUsable') }}
+              </span>
               <strong
                 class="context-metric-tile__value"
                 :class="{
@@ -574,8 +634,11 @@ function handleModelSelectChange(event: Event): void {
                 }"
               >
                 <template v-if="contextOverview.capacity.exceeded">
-                  0 (exceeded by
-                  {{ formatCompactTokenValue(contextOverview.capacity.overflowTokens) }})
+                  {{
+                    t('settings.assistant.exceededBy', {
+                      overflow: formatCompactTokenValue(contextOverview.capacity.overflowTokens),
+                    })
+                  }}
                 </template>
                 <template v-else>
                   {{ formatTokenCount(contextOverview.capacity.availableInputTokens) }}
@@ -591,7 +654,9 @@ function handleModelSelectChange(event: Event): void {
 
         <div class="context-card">
           <div class="context-card__header">
-            <span class="context-card__title">Context Composition</span>
+            <span class="context-card__title">
+              {{ t('settings.assistant.contextComposition') }}
+            </span>
             <span
               class="context-source-tag"
               :class="`context-source-tag--${contextOverview.contextComposition.totalEstimatedInputTokens.source}`"
@@ -630,11 +695,10 @@ function handleModelSelectChange(event: Event): void {
               </div>
               <div class="context-comp-row__right">
                 <span class="context-comp-row__value">
-                  {{ formatCompactTokenValue(row.metric.value) }}
-                  <template v-if="row.metric.value !== null"> tok</template>
+                  {{ formatShortTokenCount(row.metric.value) }}
                 </span>
                 <span v-if="row.sharePercent !== null" class="context-comp-row__pct">
-                  {{ row.sharePercent.toFixed(1) }}%
+                  {{ formatPct(row.sharePercent) }}
                 </span>
                 <span
                   class="context-source-tag"
@@ -646,7 +710,9 @@ function handleModelSelectChange(event: Event): void {
             </div>
 
             <div class="context-comp-row context-comp-row--total">
-              <span class="context-comp-row__label">Total estimated input</span>
+              <span class="context-comp-row__label">
+                {{ t('settings.assistant.totalEstimatedInput') }}
+              </span>
               <span class="context-comp-row__value">
                 {{
                   formatTokenCount(
@@ -660,7 +726,9 @@ function handleModelSelectChange(event: Event): void {
 
         <div class="context-card">
           <div class="context-card__header">
-            <span class="context-card__title">Latest Request Usage</span>
+            <span class="context-card__title">
+              {{ t('settings.assistant.latestRequestUsage') }}
+            </span>
             <span
               v-if="latestRequestMonitoring"
               class="context-pill"
@@ -672,7 +740,7 @@ function handleModelSelectChange(event: Event): void {
             >
               {{
                 latestRequestMonitoring.providerMode === 'mock'
-                  ? 'Mock · Simulated'
+                  ? t('settings.assistant.mockSimulated')
                   : latestRequestMonitoring.provider
               }}
             </span>
@@ -685,7 +753,15 @@ function handleModelSelectChange(event: Event): void {
               </span>
               <span class="context-card__meta-inline">
                 <template v-if="latestRequestMonitoring.diagnostics.requestDurationMs !== null">
-                  {{ latestRequestMonitoring.diagnostics.requestDurationMs }} ms ·
+                  {{
+                    t('common.time.millisecondsShort', {
+                      count: formatLocalizedNumber(
+                        latestRequestMonitoring.diagnostics.requestDurationMs,
+                        currentLocale,
+                      ),
+                    })
+                  }}
+                  ·
                 </template>
                 {{ formatSnapshotTimestamp(latestRequestMonitoring.diagnostics.timestamp) }}
               </span>
@@ -713,75 +789,83 @@ function handleModelSelectChange(event: Event): void {
             </div>
 
             <p v-if="latestRequestMonitoring.providerMode === 'mock'" class="context-card__note">
-              Mock Provider runs locally and never fabricates provider token usage; all provider
-              usage metrics remain Unavailable.
+              {{ t('settings.assistant.mockUsageNote') }}
             </p>
           </template>
 
           <p v-else class="context-card__note">
-            No completed AI request in this session yet. Send a message to inspect provider-reported
-            token usage.
+            {{ t('settings.assistant.emptyUsageNote') }}
           </p>
         </div>
       </template>
 
       <p v-else class="setting-row__desc">
-        Context monitoring snapshot will initialize once a conversation and active model are ready.
+        {{ t('settings.assistant.snapshotInitializing') }}
       </p>
     </div>
 
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">Response style</span>
+        <span class="setting-row__label">{{ t('settings.assistant.responseStyle') }}</span>
         <p class="setting-row__desc">
-          Shapes the tone of companion replies.
+          {{ t('settings.assistant.responseStyleDesc') }}
         </p>
       </div>
       <div class="option-grid">
         <button
-          v-for="style in STYLE_OPTIONS"
-          :key="style.id"
+          v-for="styleId in STYLE_IDS"
+          :key="styleId"
           type="button"
           class="option-card"
           :class="{
-            'option-card--active': settings.assistant.responseStyle === style.id,
+            'option-card--active': settings.assistant.responseStyle === styleId,
           }"
-          @click="settings.assistant.responseStyle = style.id"
+          @click="settings.assistant.responseStyle = styleId"
         >
-          <span class="option-card__title">{{ style.label }}</span>
-          <span class="option-card__hint">{{ style.hint }}</span>
+          <span class="option-card__title">
+            {{ t(`settings.assistant.styles.${styleId}.label`) }}
+          </span>
+          <span class="option-card__hint">
+            {{ t(`settings.assistant.styles.${styleId}.hint`) }}
+          </span>
         </button>
       </div>
     </div>
 
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">Response length</span>
+        <span class="setting-row__label">{{ t('settings.assistant.responseLength') }}</span>
         <p class="setting-row__desc">
-          Controls how brief or expanded demo replies feel.
+          {{ t('settings.assistant.responseLengthDesc') }}
         </p>
       </div>
-      <div class="segmented-control" role="radiogroup" aria-label="Response length">
+      <div
+        class="segmented-control"
+        role="radiogroup"
+        :aria-label="t('settings.assistant.responseLength')"
+      >
         <button
-          v-for="len in LENGTH_OPTIONS"
-          :key="len.id"
+          v-for="lenId in LENGTH_IDS"
+          :key="lenId"
           type="button"
+          role="radio"
+          :aria-checked="settings.assistant.responseLength === lenId"
           class="segmented-control__btn"
           :class="{
-            'segmented-control__btn--active': settings.assistant.responseLength === len.id,
+            'segmented-control__btn--active': settings.assistant.responseLength === lenId,
           }"
-          @click="settings.assistant.responseLength = len.id"
+          @click="settings.assistant.responseLength = lenId"
         >
-          {{ len.label }}
+          {{ t(`settings.assistant.lengths.${lenId}`) }}
         </button>
       </div>
     </div>
 
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Web search</span>
+        <span class="setting-row__label">{{ t('settings.assistant.webSearch') }}</span>
         <p class="setting-row__desc">
-          Demo toggle indicating future live web search capability.
+          {{ t('settings.assistant.webSearchDesc') }}
         </p>
       </div>
       <button
@@ -790,7 +874,7 @@ function handleModelSelectChange(event: Event): void {
         class="toggle-switch"
         :class="{ 'toggle-switch--on': settings.assistant.webSearchEnabled }"
         :aria-checked="settings.assistant.webSearchEnabled"
-        aria-label="Toggle web search demo"
+        :aria-label="t('settings.assistant.toggleWebSearchAria')"
         @click="settings.assistant.webSearchEnabled = !settings.assistant.webSearchEnabled"
       >
         <span class="toggle-switch__thumb" />
@@ -1513,7 +1597,7 @@ function handleModelSelectChange(event: Event): void {
 
   &__btn {
     min-height: 36px;
-    padding: 0 10px;
+    padding: 4px 6px;
     border-radius: 8px;
     border: 1px solid transparent;
     background: transparent;
@@ -1521,6 +1605,7 @@ function handleModelSelectChange(event: Event): void {
     font-size: $font-size-xs;
     font-weight: 500;
     cursor: pointer;
+    overflow-wrap: anywhere;
     transition:
       background-color $duration-fast $ease-out-expo,
       color $duration-fast $ease-out-expo;

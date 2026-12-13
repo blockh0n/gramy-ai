@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
 import CharacterPlayground from '@/components/ui/CharacterPlayground.vue';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 
+const { t } = useI18n();
 const { layout, conversations, character, intelligence, sendMessage } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
@@ -14,13 +16,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="sidebar-playground-route" aria-label="Developer playground">
+  <section class="sidebar-playground-route" :aria-label="t('navigation.developerPlayground')">
     <header class="sidebar-playground-route__header">
       <button
         type="button"
         class="sidebar-playground-route__icon-btn"
-        aria-label="Back to navigation"
-        title="Back to navigation"
+        :aria-label="t('navigation.backToNavigation')"
+        :title="t('navigation.backToNavigation')"
         @click="sidebarState.navigateBack()"
       >
         <svg
@@ -38,13 +40,13 @@ onMounted(() => {
         </svg>
       </button>
 
-      <h2 class="sidebar-playground-route__title">Developer Playground</h2>
+      <h2 class="sidebar-playground-route__title">{{ t('navigation.developerPlayground') }}</h2>
 
       <button
         type="button"
         class="sidebar-playground-route__icon-btn"
-        aria-label="Close sidebar"
-        title="Close sidebar"
+        :aria-label="t('navigation.closeSidebar')"
+        :title="t('navigation.closeSidebar')"
         @click="layout.closeSidebar()"
       >
         <svg

@@ -253,8 +253,8 @@ test('SettingsCharacterSection, GramyCharacter, and HomeView compile cleanly and
   const settingsCharacterSource = readProjectFile(
     'src/components/settings/SettingsCharacterSection.vue',
   );
-  assert.match(settingsCharacterSource, /Character Size/);
-  assert.match(settingsCharacterSource, /Choose the preferred size of your character\./);
+  assert.match(settingsCharacterSource, /settings\.character\.size\.title/);
+  assert.match(settingsCharacterSource, /settings\.character\.size\.description/);
   assert.match(settingsCharacterSource, /role="radiogroup"/);
   assert.match(settingsCharacterSource, /role="radio"/);
   assert.match(settingsCharacterSource, /CHARACTER_SIZE_OPTIONS/);

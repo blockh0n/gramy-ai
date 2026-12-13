@@ -1,4 +1,5 @@
 import type { SubscriptionPlan, VoiceOption } from '@/types/settings';
+import { LOCALE_OPTIONS, type LocaleOption } from '@/i18n';
 
 /**
  * Conceptual demo subscription plans for Gramy AI.
@@ -65,11 +66,4 @@ export const VOICE_DEMO_OPTIONS: VoiceOption[] = [
   { id: 'calm-echo', name: 'Calm Echo', tone: 'Quiet & steady' },
 ];
 
-export const LANGUAGE_OPTIONS: string[] = [
-  'English',
-  'Español',
-  'Français',
-  'Deutsch',
-  '日本語',
-  'Русский',
-];
+export const LANGUAGE_OPTIONS: readonly LocaleOption[] = LOCALE_OPTIONS;

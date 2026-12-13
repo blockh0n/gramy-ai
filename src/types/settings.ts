@@ -1,3 +1,5 @@
+export type AppLocale = 'en' | 'ru';
+
 export type ThemeAppearance = 'dark' | 'light' | 'system';
 
 export type CharacterSize = 'sm' | 'md' | 'lg';
@@ -29,7 +31,7 @@ export interface SubscriptionPlan {
 export interface AppSettings {
   general: {
     characterName: string;
-    language: string;
+    language: AppLocale;
     appearance: ThemeAppearance;
     soundEffects: boolean;
   };

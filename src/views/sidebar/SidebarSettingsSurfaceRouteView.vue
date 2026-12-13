@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import SettingsAppearanceSection from '@/components/settings/SettingsAppearanceSection.vue';
 import SettingsAssistantSection from '@/components/settings/SettingsAssistantSection.vue';
@@ -12,6 +13,7 @@ import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import type { SettingsSurfaceKey } from '@/router/types';
 
+const { t } = useI18n();
 const route = useRoute();
 const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
@@ -20,17 +22,7 @@ const surfaceKey = computed<SettingsSurfaceKey>(
   () => route.meta.settingsSurfaceKey ?? 'language',
 );
 
-const SURFACE_TITLES: Record<SettingsSurfaceKey, string> = {
-  general: 'General',
-  language: 'Language',
-  appearance: 'Appearance',
-  character: 'Character',
-  voice: 'Voice',
-  assistant: 'AI Assistant',
-  subscription: 'Subscription',
-};
-
-const surfaceTitle = computed(() => SURFACE_TITLES[surfaceKey.value]);
+const surfaceTitle = computed(() => t(`settings.categories.${surfaceKey.value}`));
 
 watch(
   surfaceKey,
@@ -44,16 +36,13 @@ watch(
 </script>
 
 <template>
-  <section
-    class="sidebar-surface-layer"
-    :aria-label="`${surfaceTitle} settings surface`"
-  >
+  <section class="sidebar-surface-layer" :aria-label="surfaceTitle">
     <header class="sidebar-surface-layer__header">
       <button
         type="button"
         class="sidebar-surface-layer__icon-btn"
-        aria-label="Back to settings"
-        title="Back to settings"
+        :aria-label="t('navigation.backToSettings')"
+        :title="t('navigation.backToSettings')"
         @click="sidebarState.navigateBack()"
       >
         <svg
@@ -76,8 +65,8 @@ watch(
       <button
         type="button"
         class="sidebar-surface-layer__icon-btn"
-        aria-label="Close sidebar"
-        title="Close sidebar"
+        :aria-label="t('navigation.closeSidebar')"
+        :title="t('navigation.closeSidebar')"
         @click="layout.closeSidebar()"
       >
         <svg

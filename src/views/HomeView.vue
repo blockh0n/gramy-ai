@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useAppLayout } from '@/composables/useAppLayout';
 import { useAppSettings } from '@/composables/useAppSettings';
@@ -8,6 +9,7 @@ import { provideWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import { useVoiceDemo } from '@/composables/useVoiceDemo';
+import { getLocalizedErrorMessage } from '@/i18n';
 import { setConversationValidator } from '@/router';
 import { extractConversationIdParam } from '@/router/navigation';
 import { ROUTE_NAMES } from '@/router/types';
@@ -19,6 +21,7 @@ import GramyChatInput from '@/components/chat/GramyChatInput.vue';
 import GramyVoiceBar from '@/components/voice/GramyVoiceBar.vue';
 import CharacterStatus from '@/components/ui/CharacterStatus.vue';
 
+const { t } = useI18n();
 const router = useRouter();
 const layout = useAppLayout();
 const {
@@ -26,6 +29,7 @@ const {
   resolvedTheme,
   displayName,
   currentPlanMeta,
+  setLanguage,
   setAppearance,
   setCharacterSize,
   selectSubscriptionPlan,
@@ -67,6 +71,7 @@ provideWorkspaceContext({
     displayName,
     resolvedTheme,
     currentPlanMeta,
+    setLanguage,
     setAppearance,
     setCharacterSize,
     selectSubscriptionPlan,
@@ -112,45 +117,58 @@ function handleSubmitMessage(rawMessage: string): void {
   });
 }
 
+const localizedVoiceName = computed(() =>
+  t(`settings.voice.profiles.${settings.voice.selectedVoice}.name`),
+);
+
+const activeErrorMessage = computed(() => {
+  const failed = intelligence.activeFailedRequest.value;
+  if (!failed) {
+    return '';
+  }
+  return getLocalizedErrorMessage(failed.errorCode, t);
+});
+
 const hintText = computed(() => {
+  const name = displayName.value;
   if (character.isDragging.value) {
-    return 'Release to bounce back';
+    return t('character.hints.dragging');
   }
   if (character.activeInteraction.value === 'hold') {
-    return `${displayName.value} notices you · rub gently to pet`;
+    return t('character.hints.holding', { name });
   }
   if (character.diagnostics.value.boundaries.pettingRefused) {
-    return `${displayName.value} needs a little break`;
+    return t('character.hints.pettingRefused', { name });
   }
   if (
     character.mood.value === 'annoyed' ||
     character.mood.value === 'upset' ||
     character.mood.value === 'uncomfortable'
   ) {
-    return `${displayName.value} prefers a gentler touch`;
+    return t('character.hints.gentlerTouch', { name });
   }
   if (character.activeInteraction.value === 'pet') {
-    return `${displayName.value} likes that`;
+    return t('character.hints.petting', { name });
   }
   if (voice.phase.value === 'listening') {
-    return `${displayName.value} is listening · tap Done to send`;
+    return t('character.hints.voiceListening', { name });
   }
   if (voice.phase.value === 'processing') {
-    return `${displayName.value} is gathering a reply…`;
+    return t('character.hints.voiceProcessing', { name });
   }
   if (voice.phase.value === 'speaking') {
-    return 'Tap Stop anytime to interrupt';
+    return t('character.hints.voiceSpeaking');
   }
   if (isActiveConversationGenerating.value) {
-    return `${displayName.value} is thinking…`;
+    return t('character.hints.thinking', { name });
   }
   if (character.state.value === 'sleeping') {
-    return `${displayName.value} drifted off · click or type to wake`;
+    return t('character.hints.sleeping', { name });
   }
   if (!character.hasInteracted.value) {
-    return `Tap, pet, or drag ${displayName.value} · or say hello below`;
+    return t('character.hints.firstInteraction', { name });
   }
-  return `Tap, pet, or drag ${displayName.value} anytime`;
+  return t('character.hints.default', { name });
 });
 
 </script>
@@ -178,8 +196,12 @@ const hintText = computed(() => {
             type="button"
             class="header-icon-btn header-icon-btn--sidebar"
             :class="{ 'header-icon-btn--active': layout.sidebarOpen.value }"
-            :aria-label="layout.sidebarOpen.value ? 'Close sidebar' : 'Open sidebar'"
-            :title="layout.sidebarOpen.value ? 'Close sidebar' : 'Open sidebar'"
+            :aria-label="
+              layout.sidebarOpen.value ? t('navigation.closeSidebar') : t('navigation.openSidebar')
+            "
+            :title="
+              layout.sidebarOpen.value ? t('navigation.closeSidebar') : t('navigation.openSidebar')
+            "
             :aria-expanded="layout.sidebarOpen.value"
             aria-controls="app-sidebar-region"
             @click="toggleSidebar"
@@ -293,7 +315,7 @@ const hintText = computed(() => {
               aria-live="polite"
             >
               <span class="intelligence-error__text">
-                {{ intelligence.activeFailedRequest.value.errorMessage }}
+                {{ activeErrorMessage }}
               </span>
               <div class="intelligence-error__actions">
                 <button
@@ -302,12 +324,12 @@ const hintText = computed(() => {
                   class="intelligence-error__retry"
                   @click="intelligence.retryFailedMessage()"
                 >
-                  Retry
+                  {{ t('errors.retryAction') }}
                 </button>
                 <button
                   type="button"
                   class="intelligence-error__dismiss"
-                  aria-label="Dismiss error"
+                  :aria-label="t('errors.dismissError')"
                   @click="intelligence.dismissError()"
                 >
                   ×
@@ -323,7 +345,7 @@ const hintText = computed(() => {
               :phase="voice.phase.value"
               :formatted-duration="voice.formattedDuration.value"
               :transcript="voice.lastTranscript.value"
-              :voice-name="voice.selectedVoiceMeta.value.name"
+              :voice-name="localizedVoiceName"
               :character-name="displayName"
               @finish-listening="voice.finishListening"
               @interrupt-speaking="voice.interruptSpeaking"

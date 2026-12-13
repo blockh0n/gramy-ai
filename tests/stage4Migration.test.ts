@@ -245,6 +245,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
           displayName: appSettings.displayName,
           resolvedTheme: appSettings.resolvedTheme,
           currentPlanMeta: appSettings.currentPlanMeta,
+          setLanguage: appSettings.setLanguage,
           setAppearance: appSettings.setAppearance,
           setCharacterSize: appSettings.setCharacterSize,
           selectSubscriptionPlan: appSettings.selectSubscriptionPlan,
@@ -396,8 +397,8 @@ test('Shared settings, Character Engine, and in-flight AI generation survive rou
 
   // 1. Settings changes update shared useAppSettings immediately
   await sidebarState.openSettingsSurface('language');
-  appSettings.settings.general.language = 'Español';
-  assert.equal(appSettings.settings.general.language, 'Español');
+  appSettings.settings.general.language = 'ru';
+  assert.equal(appSettings.settings.general.language, 'ru');
 
   await sidebarState.openSettingsSurface('appearance');
   appSettings.setAppearance('light');

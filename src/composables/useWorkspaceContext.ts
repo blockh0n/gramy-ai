@@ -4,6 +4,7 @@ import type { CharacterController } from '@/composables/useCharacter';
 import type { CompanionIntelligenceController } from '@/composables/useCompanionIntelligence';
 import type { ConversationWorkspaceController } from '@/composables/useConversations';
 import type {
+  AppLocale,
   AppSettings,
   CharacterSize,
   SubscriptionPlan,
@@ -20,6 +21,7 @@ export interface WorkspaceContextValue {
     displayName: ComputedRef<string>;
     resolvedTheme: ComputedRef<'dark' | 'light'>;
     currentPlanMeta: ComputedRef<SubscriptionPlan>;
+    setLanguage: (locale: AppLocale | string) => void;
     setAppearance: (appearance: ThemeAppearance) => void;
     setCharacterSize: (size: CharacterSize) => void;
     selectSubscriptionPlan: (planId: AppSettings['subscription']['currentPlan']) => void;

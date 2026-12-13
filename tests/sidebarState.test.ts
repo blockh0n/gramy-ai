@@ -188,6 +188,6 @@ test('Layered Sidebar enforces persistent Navigation, Secondary, and Surface con
   // ConversationList omits previews and ConversationWorkspace preserves focused transcript
   assert.doesNotMatch(convList, /getLastMessagePreview/);
   assert.doesNotMatch(convList, /conversation-row__preview/);
-  assert.match(focusedWorkspace, /aria-label="Back to navigation"/);
+  assert.match(focusedWorkspace, /:aria-label="t\('navigation\.backToNavigation'\)"/);
   assert.match(focusedWorkspace, /transcript-list/);
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { CHARACTER_SIZE_OPTIONS } from '@/core/characterScale';
 import type { AppSettings, CharacterSize } from '@/types/settings';
 
@@ -7,6 +8,8 @@ interface Props {
 }
 
 const props = defineProps<Props>();
+
+const { t, n } = useI18n();
 
 function selectCharacterSize(size: CharacterSize): void {
   props.settings.character.characterSize = size;
@@ -17,9 +20,11 @@ function selectCharacterSize(size: CharacterSize): void {
   <div class="settings-section">
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span id="setting-character-size-label" class="setting-row__label">Character Size</span>
+        <span id="setting-character-size-label" class="setting-row__label">
+          {{ t('settings.character.size.title') }}
+        </span>
         <p class="setting-row__desc">
-          Choose the preferred size of your character.
+          {{ t('settings.character.size.description') }}
         </p>
       </div>
 
@@ -49,17 +54,21 @@ function selectCharacterSize(size: CharacterSize): void {
           <div class="size-option-card__content">
             <div class="size-option-card__head">
               <div class="size-option-card__titles">
-                <span class="size-option-card__title">{{ opt.label }}</span>
+                <span class="size-option-card__title">
+                  {{ t(`settings.character.size.options.${opt.id}.label`) }}
+                </span>
                 <span class="size-option-card__code">{{ opt.shortLabel }}</span>
               </div>
               <span
                 v-if="settings.character.characterSize === opt.id"
                 class="size-option-card__active"
               >
-                Active
+                {{ t('common.active') }}
               </span>
             </div>
-            <span class="size-option-card__desc">{{ opt.description }}</span>
+            <span class="size-option-card__desc">
+              {{ t(`settings.character.size.options.${opt.id}.description`) }}
+            </span>
           </div>
         </button>
       </div>
@@ -67,9 +76,9 @@ function selectCharacterSize(size: CharacterSize): void {
 
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Idle animations</span>
+        <span class="setting-row__label">{{ t('settings.character.idleAnimations') }}</span>
         <p class="setting-row__desc">
-          Subtle floating, spontaneous glances, and quiet thoughts.
+          {{ t('settings.character.idleAnimationsHint') }}
         </p>
       </div>
       <button
@@ -78,7 +87,7 @@ function selectCharacterSize(size: CharacterSize): void {
         class="toggle-switch"
         :class="{ 'toggle-switch--on': settings.character.idleAnimationsEnabled }"
         :aria-checked="settings.character.idleAnimationsEnabled"
-        aria-label="Toggle idle animations"
+        :aria-label="t('settings.character.toggleIdleAria')"
         @click="
           settings.character.idleAnimationsEnabled = !settings.character.idleAnimationsEnabled
         "
@@ -90,10 +99,10 @@ function selectCharacterSize(size: CharacterSize): void {
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__top-line">
         <label for="setting-anim-intensity" class="setting-row__label">
-          Animation intensity
+          {{ t('settings.character.animationIntensity') }}
         </label>
         <span class="setting-row__value">
-          {{ settings.character.animationIntensity.toFixed(2) }}×
+          {{ n(settings.character.animationIntensity, 'decimal2') }}×
         </span>
       </div>
       <input
@@ -110,14 +119,14 @@ function selectCharacterSize(size: CharacterSize): void {
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__top-line">
         <label for="setting-sensitivity" class="setting-row__label">
-          Interaction sensitivity
+          {{ t('settings.character.interactionSensitivity') }}
         </label>
         <span class="setting-row__value">
-          {{ settings.character.interactionSensitivity.toFixed(2) }}×
+          {{ n(settings.character.interactionSensitivity, 'decimal2') }}×
         </span>
       </div>
       <p class="setting-row__desc">
-        Adjusts cursor lean and gaze responsiveness.
+        {{ t('settings.character.interactionSensitivityHint') }}
       </p>
       <input
         id="setting-sensitivity"
@@ -132,9 +141,9 @@ function selectCharacterSize(size: CharacterSize): void {
 
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Automatic mood changes</span>
+        <span class="setting-row__label">{{ t('settings.character.autoMood') }}</span>
         <p class="setting-row__desc">
-          Let your companion naturally express moods while interacting.
+          {{ t('settings.character.autoMoodHint') }}
         </p>
       </div>
       <button
@@ -143,7 +152,7 @@ function selectCharacterSize(size: CharacterSize): void {
         class="toggle-switch"
         :class="{ 'toggle-switch--on': settings.character.autoMoodEnabled }"
         :aria-checked="settings.character.autoMoodEnabled"
-        aria-label="Toggle automatic mood changes"
+        :aria-label="t('settings.character.toggleAutoMoodAria')"
         @click="settings.character.autoMoodEnabled = !settings.character.autoMoodEnabled"
       >
         <span class="toggle-switch__thumb" />

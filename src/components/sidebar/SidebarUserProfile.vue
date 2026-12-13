@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+
 interface Props {
   planName: string;
 }
@@ -8,14 +10,16 @@ defineProps<Props>();
 const emit = defineEmits<{
   (e: 'open-profile'): void;
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
-  <footer class="sidebar-user-profile" aria-label="Workspace profile">
+  <footer class="sidebar-user-profile" :aria-label="t('navigation.workspaceProfile')">
     <button
       type="button"
       class="sidebar-user-profile__trigger"
-      aria-label="Open workspace subscription settings"
+      :aria-label="t('navigation.openSubscriptionSettings')"
       @click="emit('open-profile')"
     >
       <span class="sidebar-user-profile__avatar" aria-hidden="true">
@@ -35,8 +39,10 @@ const emit = defineEmits<{
       </span>
 
       <span class="sidebar-user-profile__meta">
-        <span class="sidebar-user-profile__label">Local session</span>
-        <span class="sidebar-user-profile__plan">{{ planName }} plan</span>
+        <span class="sidebar-user-profile__label">{{ t('navigation.localSession') }}</span>
+        <span class="sidebar-user-profile__plan">
+          {{ t('navigation.planBadge', { plan: planName }) }}
+        </span>
       </span>
 
       <svg

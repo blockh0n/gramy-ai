@@ -1,5 +1,6 @@
 import { computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import type {
+  AppLocale,
   AppSettings,
   CharacterSize,
   ResponseLength,
@@ -10,6 +11,7 @@ import type {
 } from '@/types/settings';
 import { DEFAULT_CHARACTER_SIZE, normalizeCharacterSize } from '@/core/characterScale';
 import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
+import { DEFAULT_LOCALE, normalizeAppLocale, setActiveI18nLocale } from '@/i18n';
 
 export const APP_SETTINGS_STORAGE_KEY = 'gramy.settings.v1';
 
@@ -18,12 +20,13 @@ export type SettingsStorageAdapter = Pick<Storage, 'getItem' | 'setItem' | 'remo
 export interface UseAppSettingsOptions {
   persist?: boolean;
   storage?: SettingsStorageAdapter | null;
+  syncI18n?: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   general: {
     characterName: 'Gramy',
-    language: 'English',
+    language: DEFAULT_LOCALE,
     appearance: 'dark',
     soundEffects: true,
   },
@@ -92,9 +95,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     if (typeof g.characterName === 'string') {
       result.general.characterName = g.characterName.slice(0, 24);
     }
-    if (typeof g.language === 'string' && g.language.trim().length > 0) {
-      result.general.language = g.language;
-    }
+    result.general.language = normalizeAppLocale(g.language);
     result.general.appearance = pickEnum<ThemeAppearance>(
       g.appearance,
       ['dark', 'light', 'system'],
@@ -262,6 +263,10 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
     document.documentElement.setAttribute('data-theme', theme);
   }
 
+  function setLanguage(language: AppLocale | string): void {
+    settings.general.language = normalizeAppLocale(language);
+  }
+
   function setAppearance(appearance: ThemeAppearance): void {
     settings.general.appearance = appearance;
   }
@@ -277,6 +282,23 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
   function handleSystemSchemeChange(event: MediaQueryListEvent): void {
     systemPrefersDark.value = event.matches;
   }
+
+  const shouldSyncI18n = options.syncI18n ?? true;
+
+  watch(
+    () => settings.general.language,
+    (language) => {
+      const normalized = normalizeAppLocale(language);
+      if (settings.general.language !== normalized) {
+        settings.general.language = normalized;
+        return;
+      }
+      if (shouldSyncI18n) {
+        setActiveI18nLocale(normalized);
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  );
 
   if (storage) {
     watch(
@@ -317,6 +339,7 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
     resolvedTheme,
     displayName,
     currentPlanMeta,
+    setLanguage,
     setAppearance,
     setCharacterSize,
     selectSubscriptionPlan,

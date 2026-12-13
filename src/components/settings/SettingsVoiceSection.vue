@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { AppSettings } from '@/types/settings';
 import { VOICE_DEMO_OPTIONS } from '@/data/subscriptionPlans';
 
@@ -7,15 +8,17 @@ interface Props {
 }
 
 defineProps<Props>();
+
+const { t, n } = useI18n();
 </script>
 
 <template>
   <div class="settings-section">
     <div class="setting-row">
       <div class="setting-row__info">
-        <span class="setting-row__label">Voice responses</span>
+        <span class="setting-row__label">{{ t('settings.voice.responses') }}</span>
         <p class="setting-row__desc">
-          Enable spoken reply animations during voice mode.
+          {{ t('settings.voice.responsesHint') }}
         </p>
       </div>
       <button
@@ -24,7 +27,7 @@ defineProps<Props>();
         class="toggle-switch"
         :class="{ 'toggle-switch--on': settings.voice.voiceResponsesEnabled }"
         :aria-checked="settings.voice.voiceResponsesEnabled"
-        aria-label="Toggle voice responses"
+        :aria-label="t('settings.voice.toggleResponsesAria')"
         @click="settings.voice.voiceResponsesEnabled = !settings.voice.voiceResponsesEnabled"
       >
         <span class="toggle-switch__thumb" />
@@ -34,10 +37,10 @@ defineProps<Props>();
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__top-line">
         <label for="setting-voice-volume" class="setting-row__label">
-          Voice volume
+          {{ t('settings.voice.volume') }}
         </label>
         <span class="setting-row__value">
-          {{ Math.round(settings.voice.volume * 100) }}%
+          {{ n(settings.voice.volume, 'percent') }}
         </span>
       </div>
       <input
@@ -54,10 +57,10 @@ defineProps<Props>();
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__top-line">
         <label for="setting-voice-speed" class="setting-row__label">
-          Voice speed
+          {{ t('settings.voice.speed') }}
         </label>
         <span class="setting-row__value">
-          {{ settings.voice.speed.toFixed(2) }}×
+          {{ n(settings.voice.speed, 'decimal2') }}×
         </span>
       </div>
       <input
@@ -73,9 +76,9 @@ defineProps<Props>();
 
     <div class="setting-row setting-row--stacked">
       <div class="setting-row__info">
-        <span class="setting-row__label">Voice selection</span>
+        <span class="setting-row__label">{{ t('settings.voice.selection') }}</span>
         <p class="setting-row__desc">
-          Choose a conceptual voice profile for voice mode.
+          {{ t('settings.voice.selectionHint') }}
         </p>
       </div>
       <div class="option-grid">
@@ -89,8 +92,12 @@ defineProps<Props>();
           }"
           @click="settings.voice.selectedVoice = voice.id"
         >
-          <span class="option-card__title">{{ voice.name }}</span>
-          <span class="option-card__hint">{{ voice.tone }}</span>
+          <span class="option-card__title">
+            {{ t(`settings.voice.profiles.${voice.id}.name`) }}
+          </span>
+          <span class="option-card__hint">
+            {{ t(`settings.voice.profiles.${voice.id}.tone`) }}
+          </span>
         </button>
       </div>
     </div>

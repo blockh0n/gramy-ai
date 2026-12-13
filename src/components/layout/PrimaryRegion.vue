@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+
 interface Props {
   sidebarOpen: boolean;
   isMobile: boolean;
@@ -9,6 +11,8 @@ defineProps<Props>();
 const emit = defineEmits<{
   (e: 'peek-close'): void;
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -30,7 +34,7 @@ const emit = defineEmits<{
       v-if="isMobile && sidebarOpen"
       type="button"
       class="primary-region__peek-dismiss"
-      aria-label="Return to companion view"
+      :aria-label="t('navigation.returnToCompanion')"
       @click="emit('peek-close')"
     />
   </div>

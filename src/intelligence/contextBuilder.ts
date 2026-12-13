@@ -11,6 +11,7 @@ import type {
   UserRuntimeContext,
 } from '@/types/intelligence';
 import type { AppSettings } from '@/types/settings';
+import { getLanguagePromptName } from '@/i18n';
 import { getDominantPersonalityTrait } from '@/core/personalityEngine';
 import {
   estimatePreparedConversationTokens,
@@ -163,7 +164,7 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
   );
 
   const userContext: UserRuntimeContext = {
-    language: settings.general.language || 'English',
+    language: getLanguagePromptName(settings.general.language),
     responseStyle: settings.assistant.responseStyle,
     responseLength: settings.assistant.responseLength,
     channel,

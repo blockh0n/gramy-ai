@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+
 interface Props {
   isOpen: boolean;
   isMobile: boolean;
@@ -9,6 +11,8 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: 'close'): void;
 }>();
+
+const { t } = useI18n();
 
 let touchStartX: number | null = null;
 let touchStartY: number | null = null;
@@ -52,7 +56,7 @@ function handleTouchEnd(event: TouchEvent): void {
       'sidebar-region--mobile': isMobile,
     }"
     role="complementary"
-    aria-label="Sidebar"
+    :aria-label="t('navigation.sidebar')"
     :aria-hidden="!isOpen"
     :inert="!isOpen ? true : undefined"
     @touchstart.passive="handleTouchStart"

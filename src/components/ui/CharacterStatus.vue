@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import type { CharacterMoodMeta, CharacterStatusMeta } from '@/types/character';
 
 interface Props {
@@ -7,6 +8,8 @@ interface Props {
 }
 
 defineProps<Props>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -18,9 +21,9 @@ defineProps<Props>();
     ]"
     aria-live="polite"
   >
-    <span class="character-status__state">{{ status.label }}</span>
+    <span class="character-status__state">{{ t(`character.states.${status.state}`) }}</span>
     <span class="character-status__sep" aria-hidden="true">·</span>
-    <span class="character-status__mood">{{ mood.label }}</span>
+    <span class="character-status__mood">{{ t(`character.moods.${mood.mood}`) }}</span>
   </div>
 </template>
 
