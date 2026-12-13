@@ -1,6 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import {
+  countMessageCharacters,
+  hasNonWhitespaceContent,
+  normalizeLineEndings,
+  normalizeOutgoingMessage,
+} from '../../../shared/messageText';
+import { DEFAULT_COMPOSER_DIMENSIONS } from '@/core/composerConfig';
+import {
+  detectTouchComposerDevice,
+  resolveComposerKeyAction,
+} from '@/core/composerKeyboard';
+import { useTextareaAutosize } from '@/composables/useTextareaAutosize';
 
 interface Props {
   characterName?: string;
@@ -9,6 +21,8 @@ interface Props {
   isQuotaExceeded?: boolean;
   isEntitlementUnavailable?: boolean;
   planName?: string | null;
+  minHeightPx?: number;
+  maxHeightPx?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -18,6 +32,8 @@ const props = withDefaults(defineProps<Props>(), {
   isQuotaExceeded: false,
   isEntitlementUnavailable: false,
   planName: null,
+  minHeightPx: DEFAULT_COMPOSER_DIMENSIONS.minHeightPx,
+  maxHeightPx: DEFAULT_COMPOSER_DIMENSIONS.maxHeightPx,
 });
 
 const emit = defineEmits<{
@@ -34,10 +50,45 @@ const { t, n } = useI18n();
 
 const draft = ref('');
 const isFocused = ref(false);
-const inputRef = ref<HTMLInputElement | null>(null);
+const isTouchDevice = ref(detectTouchComposerDevice());
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
 
-const currentLength = computed(() => draft.value.length);
-const trimmedLength = computed(() => draft.value.trim().length);
+let pointerMediaQuery: MediaQueryList | null = null;
+let isSubmittingGuard = false;
+
+function handlePointerMediaChange(): void {
+  isTouchDevice.value = detectTouchComposerDevice();
+}
+
+onMounted(() => {
+  isTouchDevice.value = detectTouchComposerDevice();
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    pointerMediaQuery = window.matchMedia('(pointer: coarse)');
+    pointerMediaQuery.addEventListener?.('change', handlePointerMediaChange);
+  }
+});
+
+onUnmounted(() => {
+  pointerMediaQuery?.removeEventListener?.('change', handlePointerMediaChange);
+  pointerMediaQuery = null;
+});
+
+const {
+  isScrollable,
+  isMultiline,
+  textareaStyle,
+  recalculate: recalculateHeight,
+  resetHeight,
+} = useTextareaAutosize({
+  textareaRef,
+  content: draft,
+  minHeight: () => props.minHeightPx,
+  maxHeight: () => props.maxHeightPx,
+  watchSources: [() => props.maxMessageLength, () => props.planName],
+});
+
+const currentLength = computed(() => countMessageCharacters(draft.value));
+const hasContent = computed(() => hasNonWhitespaceContent(draft.value));
 const effectiveMaxLength = computed<number | null>(() =>
   typeof props.maxMessageLength === 'number' && props.maxMessageLength > 0
     ? props.maxMessageLength
@@ -64,7 +115,11 @@ const canSubmit = computed<boolean>(
     !props.isGenerating &&
     !isBlockedByEntitlement.value &&
     !isOverLimit.value &&
-    trimmedLength.value > 0,
+    hasContent.value,
+);
+
+const inputLabelText = computed(() =>
+  t('conversations.messageInputLabel', { name: props.characterName }),
 );
 
 const placeholderText = computed(() =>
@@ -78,6 +133,19 @@ const counterText = computed<string | null>(() => {
     return null;
   }
   return t('conversations.charCounter', {
+    current: n(currentLength.value, 'integer'),
+    max: n(effectiveMaxLength.value, 'integer'),
+  });
+});
+
+const counterAriaLabel = computed<string | undefined>(() => {
+  if (effectiveMaxLength.value === null) {
+    return undefined;
+  }
+  const key = isOverLimit.value
+    ? 'conversations.charCounterExceededAria'
+    : 'conversations.charCounterAria';
+  return t(key, {
     current: n(currentLength.value, 'integer'),
     max: n(effectiveMaxLength.value, 'integer'),
   });
@@ -101,10 +169,29 @@ const validationNotice = computed<string | null>(() => {
   return null;
 });
 
+const showShortcutHint = computed<boolean>(
+  () => !validationNotice.value && !isTouchDevice.value,
+);
+
+const showMetaRow = computed<boolean>(
+  () => Boolean(counterText.value || validationNotice.value || showShortcutHint.value),
+);
+
 function handleInput(event: Event): void {
-  const target = event.target as HTMLInputElement;
-  draft.value = target.value;
+  const target = event.target as HTMLTextAreaElement;
+  draft.value = normalizeLineEndings(target.value);
   emit('typing', draft.value);
+}
+
+function handleKeyDown(event: KeyboardEvent): void {
+  const action = resolveComposerKeyAction(event, {
+    isTouchDevice: isTouchDevice.value,
+  });
+
+  if (action === 'submit') {
+    event.preventDefault();
+    handleSubmit();
+  }
 }
 
 function handleFocus(): void {
@@ -118,16 +205,43 @@ function handleBlur(): void {
 }
 
 function handleSubmit(): void {
-  if (!canSubmit.value) {
+  if (isSubmittingGuard || !canSubmit.value) {
     return;
   }
-  const value = draft.value.trim();
+
+  const value = normalizeOutgoingMessage(draft.value);
   if (!value) {
     return;
   }
-  emit('submit', value);
-  draft.value = '';
+
+  if (effectiveMaxLength.value !== null && currentLength.value > effectiveMaxLength.value) {
+    return;
+  }
+
+  isSubmittingGuard = true;
+  try {
+    draft.value = '';
+    resetHeight();
+    emit('submit', value);
+  } finally {
+    isSubmittingGuard = false;
+  }
 }
+
+function setDraft(value: string): void {
+  draft.value = normalizeLineEndings(value);
+  recalculateHeight();
+}
+
+function focus(): void {
+  textareaRef.value?.focus();
+}
+
+defineExpose({
+  setDraft,
+  focus,
+  recalculateHeight,
+});
 </script>
 
 <template>
@@ -137,25 +251,30 @@ function handleSubmit(): void {
       :class="{
         'chat-input--focused': isFocused,
         'chat-input--invalid': isOverLimit || isBlockedByEntitlement,
+        'chat-input--multiline': isMultiline,
+        'chat-input--scrollable': isScrollable,
       }"
       @submit.prevent="handleSubmit"
     >
       <label for="gramy-message-input" class="sr-only">
-        {{ placeholderText }}
+        {{ inputLabelText }}
       </label>
 
-      <input
+      <textarea
         id="gramy-message-input"
-        ref="inputRef"
+        ref="textareaRef"
         :value="draft"
-        type="text"
+        rows="1"
         class="chat-input__field"
+        :style="textareaStyle"
         :placeholder="placeholderText"
         :aria-invalid="isOverLimit || isBlockedByEntitlement ? 'true' : undefined"
         :aria-describedby="validationNotice ? 'gramy-message-validation' : undefined"
         autocomplete="off"
         spellcheck="true"
+        :enterkeyhint="isTouchDevice ? 'enter' : 'send'"
         @input="handleInput"
+        @keydown="handleKeyDown"
         @focus="handleFocus"
         @blur="handleBlur"
       />
@@ -230,7 +349,7 @@ function handleSubmit(): void {
       </div>
     </form>
 
-    <div v-if="counterText || validationNotice" class="chat-composer__meta">
+    <div v-if="showMetaRow" class="chat-composer__meta">
       <div
         v-if="validationNotice"
         id="gramy-message-validation"
@@ -249,6 +368,10 @@ function handleSubmit(): void {
         </button>
       </div>
 
+      <span v-else-if="showShortcutHint" class="chat-composer__hint">
+        {{ t('conversations.composerShortcutHint') }}
+      </span>
+
       <span
         v-if="counterText"
         class="chat-composer__counter"
@@ -256,6 +379,7 @@ function handleSubmit(): void {
           'chat-composer__counter--warn': isNearLimit,
           'chat-composer__counter--exceeded': isOverLimit,
         }"
+        :aria-label="counterAriaLabel"
         aria-live="polite"
       >
         {{ counterText }}
@@ -294,6 +418,20 @@ function handleSubmit(): void {
 
     @include mobile-only {
       padding: 0 10px;
+    }
+  }
+
+  &__hint {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.6875rem;
+    line-height: 1.35;
+    color: $color-text-muted;
+    opacity: 0.78;
+    user-select: none;
+
+    @include mobile-only {
+      display: none;
     }
   }
 
@@ -354,10 +492,11 @@ function handleSubmit(): void {
 .chat-input {
   width: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   padding: 6px 6px 6px 20px;
-  @include liquid-glass-interactive($radius-pill);
+  // 28px forms a full capsule at 1-line height (~56px) and stays clean when expanding upward.
+  @include liquid-glass-interactive(28px);
 
   @include mobile-only {
     padding: 5px 5px 5px 16px;
@@ -379,17 +518,41 @@ function handleSubmit(): void {
   &__field {
     flex: 1;
     min-width: 0;
-    height: 44px;
+    display: block;
     border: none;
     background: transparent;
     color: $color-text-primary;
+    font-family: inherit;
     font-size: $font-size-base;
     font-weight: 400;
+    line-height: 24px;
     letter-spacing: 0.006em;
+    padding: 10px 4px 10px 0;
+    margin: 0;
     outline: none;
+    resize: none;
+    overflow-x: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: $color-border-hover transparent;
 
     &::placeholder {
       color: $color-text-muted;
+    }
+
+    &::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: $color-border-hover;
+      border-radius: 999px;
     }
   }
 

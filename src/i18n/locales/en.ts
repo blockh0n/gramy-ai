@@ -102,6 +102,7 @@ export const en = {
     messageCount: 'No messages | 1 message | {count} messages',
     conversationCount: 'No conversations | 1 conversation | {count} conversations',
     inputPlaceholder: 'Talk to {name}...',
+    messageInputLabel: 'Message for {name}',
     thinkingPlaceholder: '{name} is thinking…',
     sendMessage: 'Send message',
     cancelResponse: 'Cancel response',
@@ -109,12 +110,17 @@ export const en = {
     voiceMode: 'Voice mode',
     voiceChannelTag: 'Voice',
     charCounter: '{current} / {max}',
+    charCounterAria: '{current} of {max} characters used',
+    charCounterExceededAria: '{current} of {max} characters used — limit exceeded',
+    composerShortcutHint: 'Enter to send · Shift+Enter for new line',
     charLimitExceeded: 'Message exceeds the {plan} plan limit of {max} characters ({current} entered).',
     quotaExceededNotice:
       'Your {plan} session token quota is exhausted. Switch to a higher plan to continue.',
     entitlementUnavailableNotice:
       'Unable to verify session entitlements. Retry or refresh before sending.',
     openProfileAction: 'Open profile & plans',
+    showMore: 'Show more',
+    showLess: 'Show less',
   },
 
   voice: {

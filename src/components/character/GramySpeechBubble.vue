@@ -30,15 +30,18 @@ function handleComplete(id: number): void {
         :class="{
           'speech-bubble--thought': speech.kind === 'thought',
           'speech-bubble--boundary': speech.source === 'boundary',
+          'speech-bubble--multiline': speech.text.includes('\n'),
         }"
         role="status"
       >
-        <GramyChatMessage
-          :message-id="speech.id"
-          :text="speech.text"
-          :reduced-motion="reducedMotion"
-          @complete="handleComplete"
-        />
+        <div class="speech-bubble__content">
+          <GramyChatMessage
+            :message-id="speech.id"
+            :text="speech.text"
+            :reduced-motion="reducedMotion"
+            @complete="handleComplete"
+          />
+        </div>
 
         <!-- Soft cloud-echoing tail -->
         <div class="speech-bubble__tail" aria-hidden="true">
@@ -112,6 +115,31 @@ function handleComplete(id: number): void {
   &--boundary {
     padding: 11px 18px;
     border-radius: 20px;
+  }
+
+  &--multiline {
+    text-align: left;
+  }
+
+  &__content {
+    max-height: min(40vh, 260px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: $color-border-hover transparent;
+
+    &::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: $color-border-hover;
+      border-radius: 999px;
+    }
   }
 
   &__tail {

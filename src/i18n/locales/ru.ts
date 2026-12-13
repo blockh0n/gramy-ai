@@ -105,6 +105,7 @@ export const ru: MessageSchema = {
     conversationCount:
       'Нет разговоров | {count} разговор | {count} разговора | {count} разговоров',
     inputPlaceholder: 'Напишите {name}...',
+    messageInputLabel: 'Сообщение для {name}',
     thinkingPlaceholder: '{name} думает…',
     sendMessage: 'Отправить сообщение',
     cancelResponse: 'Отменить ответ',
@@ -112,6 +113,9 @@ export const ru: MessageSchema = {
     voiceMode: 'Голосовой режим',
     voiceChannelTag: 'Голос',
     charCounter: '{current} / {max}',
+    charCounterAria: 'Использовано {current} из {max} символов',
+    charCounterExceededAria: 'Использовано {current} из {max} символов — лимит превышен',
+    composerShortcutHint: 'Enter — отправить · Shift+Enter — новая строка',
     charLimitExceeded:
       'Сообщение превышает лимит тарифа {plan} в {max} символов (введено {current}).',
     quotaExceededNotice:
@@ -119,6 +123,8 @@ export const ru: MessageSchema = {
     entitlementUnavailableNotice:
       'Не удалось проверить квоту сессии. Обновите данные перед отправкой.',
     openProfileAction: 'Открыть профиль и тарифы',
+    showMore: 'Показать ещё',
+    showLess: 'Свернуть',
   },
 
   voice: {

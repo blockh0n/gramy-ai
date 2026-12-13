@@ -18,6 +18,7 @@ import {
   estimateTextTokens,
 } from '../../shared/contextMonitoring';
 import { buildStructuredSystemPrompt } from './personalityPromptBuilder';
+import { normalizeOutgoingMessage } from '../../shared/messageText';
 
 export const DEFAULT_CONTEXT_WINDOW_SIZE = 10;
 export const DEFAULT_GENERATION_TIMEOUT_MS = 12_000;
@@ -46,7 +47,9 @@ function inferConversationTopic(messages: readonly ContextMessageItem[]): string
   if (recentUserMessages.length === 0) {
     return undefined;
   }
-  const latest = recentUserMessages[recentUserMessages.length - 1].content.trim();
+  const latest = recentUserMessages[recentUserMessages.length - 1].content
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!latest) {
     return undefined;
   }
@@ -78,7 +81,7 @@ function buildConversationWindow(
 
   const messages: ContextMessageItem[] = [];
   for (const msg of recentSlice) {
-    const content = msg.content.trim();
+    const content = normalizeOutgoingMessage(msg.content);
     if (!content) {
       continue;
     }
@@ -90,7 +93,7 @@ function buildConversationWindow(
   }
 
   // Collapse accidental duplicate trailing user message matching currentUserMessage
-  const trimmedCurrent = currentUserMessage.trim();
+  const trimmedCurrent = normalizeOutgoingMessage(currentUserMessage);
   while (
     messages.length >= 2 &&
     messages[messages.length - 1].role === 'user' &&
@@ -141,7 +144,7 @@ export function buildCompanionAIRequest(params: BuildContextParams): CompanionAI
     excludedMessageIds,
   } = params;
 
-  const trimmedUserMessage = userMessage.trim();
+  const trimmedUserMessage = normalizeOutgoingMessage(userMessage);
   const characterName = settings.general.characterName.trim() || 'Gramy';
   const dominantTrait = getDominantPersonalityTrait(personality.traits);
 

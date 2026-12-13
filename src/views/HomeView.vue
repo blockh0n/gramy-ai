@@ -21,6 +21,7 @@ import GramySpeechBubble from '@/components/character/GramySpeechBubble.vue';
 import GramyChatInput from '@/components/chat/GramyChatInput.vue';
 import GramyVoiceBar from '@/components/voice/GramyVoiceBar.vue';
 import CharacterStatus from '@/components/ui/CharacterStatus.vue';
+import { normalizeOutgoingMessage } from '../../shared/messageText';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -132,8 +133,8 @@ const activePlanLocalizedName = computed<string | null>(() => {
 });
 
 function handleSubmitMessage(rawMessage: string): void {
-  const trimmed = rawMessage.trim();
-  if (!trimmed) {
+  const normalized = normalizeOutgoingMessage(rawMessage);
+  if (!normalized) {
     return;
   }
   if (
@@ -143,11 +144,11 @@ function handleSubmitMessage(rawMessage: string): void {
     return;
   }
   const activeMaxLength = sessionEntitlements.maxMessageLength.value;
-  if (activeMaxLength !== null && trimmed.length > activeMaxLength) {
+  if (activeMaxLength !== null && normalized.length > activeMaxLength) {
     return;
   }
   const activeId = conversations.ensureActiveConversationId();
-  void intelligence.sendMessage(trimmed, {
+  void intelligence.sendMessage(normalized, {
     conversationId: activeId,
     channel: 'text',
   });

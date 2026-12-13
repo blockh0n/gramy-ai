@@ -29,6 +29,7 @@ import {
   type ContextMonitoringSnapshot,
 } from '../../shared/contextMonitoring';
 import type { NormalizedCompanionResponse } from '../../shared/companionResponseContract';
+import { normalizeOutgoingMessage } from '../../shared/messageText';
 import type {
   EffectiveEntitlements,
   TokenUsageMetrics,
@@ -478,7 +479,7 @@ export function useCompanionIntelligence(
     appendUserMessage: boolean;
     existingUserMessageId?: string;
   }): Promise<void> {
-    const trimmed = params.userMessage.trim();
+    const trimmed = normalizeOutgoingMessage(params.userMessage);
     if (!trimmed) {
       return;
     }
@@ -898,7 +899,7 @@ export function useCompanionIntelligence(
     rawMessage: string,
     opts?: { conversationId?: string; channel?: 'text' | 'voice' },
   ): Promise<void> {
-    const trimmed = rawMessage.trim();
+    const trimmed = normalizeOutgoingMessage(rawMessage);
     if (!trimmed) {
       return;
     }

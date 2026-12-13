@@ -5,6 +5,8 @@
  * (Companion Intelligence responseParser). Zero Vue, DOM, or Node-only imports.
  */
 
+import { normalizeOutgoingMessage } from './messageText.ts';
+
 export const SUPPORTED_COMPANION_EMOTIONS = [
   'neutral',
   'happy',
@@ -173,8 +175,11 @@ function tryRecoverMessageFromMalformedJson(candidate: string): string | null {
   }
   try {
     const unescaped = JSON.parse(`"${match[1]}"`) as unknown;
-    if (typeof unescaped === 'string' && unescaped.trim().length > 0) {
-      return unescaped.trim();
+    if (typeof unescaped === 'string') {
+      const normalized = normalizeOutgoingMessage(unescaped);
+      if (normalized.length > 0) {
+        return normalized;
+      }
     }
   } catch {
     return null;
@@ -184,10 +189,11 @@ function tryRecoverMessageFromMalformedJson(candidate: string): string | null {
 
 /**
  * Ensures the user-facing message text does not accidentally embed a raw JSON wrapper
- * or internal metadata blocks.
+ * or internal metadata blocks, while strictly preserving internal line breaks,
+ * consecutive blank lines, paragraph spacing, and indentation.
  */
 function sanitizeMessageText(rawMessage: string, notes: string[]): string {
-  let cleaned = rawMessage.trim();
+  let cleaned = normalizeOutgoingMessage(rawMessage);
 
   // If the model nested a JSON payload inside "message", safely unwrap its inner message
   if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
@@ -199,7 +205,7 @@ function sanitizeMessageText(rawMessage: string, notes: string[]): string {
         !Array.isArray(nested) &&
         typeof (nested as Record<string, unknown>).message === 'string'
       ) {
-        cleaned = String((nested as Record<string, unknown>).message).trim();
+        cleaned = normalizeOutgoingMessage(String((nested as Record<string, unknown>).message));
         notes.push('Unwrapped nested JSON inside message field');
       }
     } catch {
@@ -207,9 +213,8 @@ function sanitizeMessageText(rawMessage: string, notes: string[]): string {
     }
   }
 
-  cleaned = cleaned.replace(/\s+/g, ' ').trim();
   if (cleaned.length > 1200) {
-    cleaned = cleaned.slice(0, 1200).trim();
+    cleaned = cleaned.slice(0, 1200).trimEnd();
     notes.push('Truncated oversized message to 1200 characters');
   }
   return cleaned;

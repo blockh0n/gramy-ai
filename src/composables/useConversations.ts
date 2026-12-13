@@ -22,6 +22,7 @@ import {
   getActiveI18nLocale,
   type AppLocale,
 } from '@/i18n';
+import { normalizeOutgoingMessage } from '../../shared/messageText';
 
 export const DEFAULT_CONVERSATION_TITLE = 'New conversation';
 
@@ -405,7 +406,7 @@ export function useConversations(options: UseConversationsOptions = {}): Convers
     content: string,
     channel: 'text' | 'voice' = 'text',
   ): ChatMessage | null {
-    const trimmed = content.trim();
+    const trimmed = normalizeOutgoingMessage(content);
     if (!trimmed) {
       return null;
     }

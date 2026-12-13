@@ -2,8 +2,9 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ChatSession } from '@/types/conversation';
-import { DEFAULT_CONVERSATION_TITLE, formatMessageTimestamp } from '@/composables/useConversations';
-import type { AppLocale } from '@/i18n';
+import { DEFAULT_CONVERSATION_TITLE } from '@/composables/useConversations';
+import { useMessageExpansion } from '@/composables/useMessageExpansion';
+import ConversationMessageItem from './ConversationMessageItem.vue';
 
 interface Props {
   isOpen: boolean;
@@ -20,7 +21,8 @@ const emit = defineEmits<{
   (e: 'delete-conversation', id: string): void;
 }>();
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const messageExpansion = useMessageExpansion();
 
 const displayTitle = computed(() =>
   props.activeConversation.title === DEFAULT_CONVERSATION_TITLE
@@ -310,25 +312,14 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="transcript-list">
-        <article
+        <ConversationMessageItem
           v-for="msg in activeConversation.messages"
           :key="msg.id"
-          class="transcript-entry"
-          :class="`transcript-entry--${msg.role}`"
-        >
-          <div class="transcript-entry__meta">
-            <span class="transcript-entry__author">
-              {{ msg.role === 'user' ? t('common.you') : characterName }}
-            </span>
-            <span v-if="msg.channel === 'voice'" class="transcript-entry__channel">
-              · {{ t('conversations.voiceChannelTag') }}
-            </span>
-            <time class="transcript-entry__time">
-              {{ formatMessageTimestamp(msg.createdAt, locale as AppLocale) }}
-            </time>
-          </div>
-          <p class="transcript-entry__content">{{ msg.content }}</p>
-        </article>
+          :message="msg"
+          :character-name="characterName"
+          :expanded="messageExpansion.isExpanded(msg.id)"
+          @toggle-expand="messageExpansion.toggleExpanded"
+        />
       </div>
     </div>
   </div>
@@ -505,11 +496,27 @@ onUnmounted(() => {
   }
 
   &__body {
+    --transcript-gutter-x: 18px;
+    --transcript-gutter-top: 16px;
+    --transcript-gutter-bottom: 24px;
+    --transcript-row-gap: 14px;
+    --transcript-user-max-width: 86%;
+    --transcript-assistant-max-width: 88%;
+
     flex: 1;
+    min-width: 0;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
-    padding: 16px 16px 24px;
+    padding: var(--transcript-gutter-top) var(--transcript-gutter-x)
+      var(--transcript-gutter-bottom);
     overscroll-behavior: contain;
+
+    @include mobile-only {
+      --transcript-gutter-x: 14px;
+      --transcript-user-max-width: 88%;
+      --transcript-assistant-max-width: 90%;
+    }
   }
 
   &__empty {
@@ -531,54 +538,10 @@ onUnmounted(() => {
 }
 
 .transcript-list {
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.transcript-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-
-  &--user {
-    padding: 10px 12px;
-    border-radius: 12px;
-    background-color: var(--control-subtle-bg);
-  }
-
-  &--assistant {
-    padding: 2px 2px 4px;
-  }
-
-  &__meta {
-    display: flex;
-    align-items: baseline;
-    gap: 5px;
-    font-size: 0.6875rem;
-    color: $color-text-muted;
-  }
-
-  &__author {
-    font-weight: 600;
-    color: $color-text-secondary;
-  }
-
-  &__channel {
-    color: $color-accent-text;
-  }
-
-  &__time {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__content {
-    font-size: 0.84375rem;
-    line-height: 1.54;
-    color: $color-text-primary;
-    word-break: break-word;
-    white-space: pre-wrap;
-  }
+  gap: var(--transcript-row-gap, 14px);
 }
 </style>

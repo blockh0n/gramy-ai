@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue';
+import MessageRenderer from './MessageRenderer.vue';
 
 interface Props {
   messageId: number;
@@ -28,6 +29,9 @@ function clearTypingTimer(): void {
 }
 
 function getCharacterDelay(char: string): number {
+  if (char === '\n') {
+    return 60;
+  }
   if (char === '.' || char === '!' || char === '?') {
     return 145;
   }
@@ -86,14 +90,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <p class="gramy-message" aria-live="polite">
-    <span>{{ displayedText }}</span>
-    <span
+  <div class="gramy-message" aria-live="polite">
+    <MessageRenderer
+      :content="displayedText"
+      role="assistant"
+      inline
+    /><span
       v-if="isTyping"
       class="gramy-message__caret"
       aria-hidden="true"
     />
-  </p>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -103,7 +110,10 @@ onUnmounted(() => {
   line-height: 1.55;
   color: $color-text-primary;
   letter-spacing: 0.008em;
-  text-wrap: pretty;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  min-width: 0;
 
   &__caret {
     display: inline-block;

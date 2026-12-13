@@ -20,6 +20,7 @@ import {
   sanitizeProfileDisplayName,
 } from '../shared/subscription/subscriptionUtils.ts';
 import { BackendApiError } from './errors.ts';
+import { normalizeOutgoingMessage } from '../shared/messageText.ts';
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9._:-]+$/;
 
@@ -66,7 +67,7 @@ function validateMessages(rawMessages: unknown): CompanionApiMessage[] {
     if (typeof item.content !== 'string') {
       reject(`"messages[${i}].content" must be a string.`);
     }
-    const content = item.content.trim();
+    const content = normalizeOutgoingMessage(item.content);
     if (!content) {
       reject(`"messages[${i}].content" cannot be empty.`);
     }
@@ -264,10 +265,13 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
     );
   }
 
-  if (typeof body.userMessage !== 'string' || !body.userMessage.trim()) {
+  if (typeof body.userMessage !== 'string') {
     reject('"userMessage" must be a non-empty string.');
   }
-  const userMessage = body.userMessage.trim();
+  const userMessage = normalizeOutgoingMessage(body.userMessage);
+  if (!userMessage) {
+    reject('"userMessage" must be a non-empty string.');
+  }
   if (userMessage.length > REQUEST_LIMITS.maxMessageLength) {
     throw new BackendApiError(
       'MESSAGE_LENGTH_EXCEEDED',
