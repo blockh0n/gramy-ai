@@ -29,6 +29,10 @@ import {
   type ContextMonitoringSnapshot,
 } from '../../shared/contextMonitoring';
 import type { NormalizedCompanionResponse } from '../../shared/companionResponseContract';
+import type {
+  EffectiveEntitlements,
+  TokenUsageMetrics,
+} from '../../shared/subscription/subscriptionTypes';
 import {
   CompanionAIError,
   type AIErrorCode,
@@ -231,6 +235,15 @@ export interface CompanionIntelligenceOptions {
     mock?: AIProvider;
     real?: AIProvider;
   };
+  /** Optional session ID accessor passed to backend AI requests */
+  getSessionId?: () => string;
+  /** Optional hook invoked immediately when a completed backend response returns updated entitlements */
+  onEntitlementSnapshot?: (snapshot: {
+    entitlements?: EffectiveEntitlements | null;
+    sessionUsage?: TokenUsageMetrics | null;
+  }) => void;
+  /** Optional hook invoked when backend rejects a request due to session/quota entitlement state */
+  onEntitlementError?: (code: AIErrorCode) => void;
 }
 
 export interface CompanionIntelligenceController {
@@ -280,6 +293,7 @@ export function useCompanionIntelligence(
   const defaultMockProvider = new MockCompanionAIProvider();
   const defaultRealProvider = new BackendProxyAIProvider({
     endpointUrl: options.realProxyEndpointUrl,
+    getSessionId: options.getSessionId,
   });
 
   const mockProvider: AIProvider = options.providers?.mock ?? defaultMockProvider;
@@ -573,6 +587,12 @@ export function useCompanionIntelligence(
       lastDurationMs.value = durationMs;
       lastResponseStatus.value = proxyDiag?.httpStatus ?? 200;
       lastUsage.value = proxyDiag?.usage ?? null;
+      if (proxyDiag?.entitlements || proxyDiag?.sessionUsage) {
+        options.onEntitlementSnapshot?.({
+          entitlements: proxyDiag.entitlements ?? null,
+          sessionUsage: proxyDiag.sessionUsage ?? null,
+        });
+      }
       lastRequestDiagnostics.value =
         proxyDiag?.diagnostics ?? {
           requestId: reqId,
@@ -833,6 +853,14 @@ export function useCompanionIntelligence(
           usage: null,
         };
       lastErrorText.value = `${normalized.code}: ${normalized.message}`;
+
+      if (
+        normalized.code === 'TOKEN_QUOTA_EXCEEDED' ||
+        normalized.code === 'SESSION_REQUIRED' ||
+        normalized.code === 'ENTITLEMENT_UNAVAILABLE'
+      ) {
+        options.onEntitlementError?.(normalized.code);
+      }
 
       // Keep user message intact in history and expose a safe non-duplicating Retry action
       setConversationError({

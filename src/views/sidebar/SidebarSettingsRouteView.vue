@@ -8,7 +8,8 @@ import { getLocaleNativeName } from '@/i18n';
 import { ROUTE_NAMES } from '@/router/types';
 
 const { t, n } = useI18n();
-const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
+const { layout, conversations, appSettings, intelligence, sessionEntitlements } =
+  useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
 const activeProviderName = computed(() => {
@@ -56,7 +57,9 @@ const surfaceItems = computed(() => [
   {
     routeName: ROUTE_NAMES.settingsSubscription,
     label: t('settings.categories.subscription'),
-    value: t(`settings.subscription.plans.${appSettings.settings.subscription.currentPlan}.name`),
+    value: sessionEntitlements.activePlanId.value
+      ? t(`settings.subscription.plans.${sessionEntitlements.activePlanId.value}.name`)
+      : t('common.unavailable'),
   },
 ]);
 </script>

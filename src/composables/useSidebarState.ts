@@ -24,12 +24,14 @@ export interface SidebarNavigationController {
   isNavigationRoute: ComputedRef<boolean>;
   isConversationRoute: ComputedRef<boolean>;
   isSettingsRoute: ComputedRef<boolean>;
+  isProfileRoute: ComputedRef<boolean>;
   isPlaygroundRoute: ComputedRef<boolean>;
   routeConversationId: ComputedRef<string | null>;
   openNavigation: () => Promise<NavigationFailure | void | undefined>;
   openConversation: (conversationId: string) => Promise<boolean>;
   openSettings: () => Promise<NavigationFailure | void | undefined>;
   openSettingsSurface: (surface: SettingsSurfaceKey) => Promise<NavigationFailure | void | undefined>;
+  openProfile: () => Promise<NavigationFailure | void | undefined>;
   openPlayground: () => Promise<NavigationFailure | void | undefined>;
   navigateBack: () => Promise<NavigationFailure | void | undefined>;
   syncAfterConversationDeleted: (wasActive: boolean) => Promise<void>;
@@ -80,6 +82,10 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
       activeRoute.value.meta.parentRouteName === ROUTE_NAMES.settings,
   );
 
+  const isProfileRoute = computed<boolean>(
+    () => activeRoute.value.name === ROUTE_NAMES.profile,
+  );
+
   const isPlaygroundRoute = computed<boolean>(
     () => activeRoute.value.name === ROUTE_NAMES.playground,
   );
@@ -114,6 +120,10 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
     return router.push({ name: SURFACE_ROUTE_MAP[surface] });
   }
 
+  function openProfile(): Promise<NavigationFailure | void | undefined> {
+    return router.push({ name: ROUTE_NAMES.profile });
+  }
+
   function openPlayground(): Promise<NavigationFailure | void | undefined> {
     return router.push({ name: ROUTE_NAMES.playground });
   }
@@ -143,12 +153,14 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
     isNavigationRoute,
     isConversationRoute,
     isSettingsRoute,
+    isProfileRoute,
     isPlaygroundRoute,
     routeConversationId,
     openNavigation,
     openConversation,
     openSettings,
     openSettingsSurface,
+    openProfile,
     openPlayground,
     navigateBack,
     syncAfterConversationDeleted,

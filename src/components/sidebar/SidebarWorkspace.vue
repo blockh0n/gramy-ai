@@ -16,8 +16,21 @@ import SidebarUserProfile from './SidebarUserProfile.vue';
 
 const { t } = useI18n();
 const route = useRoute();
-const { layout, conversations, appSettings, character } = useWorkspaceContext();
+const { layout, conversations, appSettings, character, sessionEntitlements } =
+  useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
+
+const userDisplayName = computed(() => sessionEntitlements.profile.value?.displayName ?? 'Guest');
+
+const activePlanName = computed<string | null>(() => {
+  const planId = sessionEntitlements.activePlanId.value;
+  return planId ? t(`settings.subscription.plans.${planId}.name`) : null;
+});
+
+const includesEstimatedUsage = computed<boolean>(() => {
+  const source = sessionEntitlements.usage.value?.usageSource;
+  return source === 'estimated' || source === 'mixed';
+});
 
 const pendingUndoTitle = computed(() => {
   const title = conversations.pendingUndo.value?.session.title;
@@ -136,8 +149,17 @@ onUnmounted(() => {
       </Transition>
 
       <SidebarUserProfile
-        :plan-name="appSettings.currentPlanMeta.value.name"
-        @open-profile="sidebarState.openSettingsSurface('subscription')"
+        :display-name="userDisplayName"
+        :plan-name="activePlanName"
+        :remaining-tokens="sessionEntitlements.remainingTokens.value"
+        :token-quota="sessionEntitlements.tokenQuota.value"
+        :consumed-tokens="sessionEntitlements.consumedTokens.value"
+        :remaining-percentage="sessionEntitlements.remainingPercentage.value"
+        :is-quota-exceeded="sessionEntitlements.isQuotaExceeded.value"
+        :is-loading="sessionEntitlements.isLoading.value"
+        :is-unavailable="sessionEntitlements.isEntitlementUnavailable.value"
+        :includes-estimated-usage="includesEstimatedUsage"
+        @open-profile="sidebarState.openProfile()"
       />
     </div>
 

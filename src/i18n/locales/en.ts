@@ -70,8 +70,21 @@ export const en = {
     developerPlayground: 'Developer Playground',
     workspaceProfile: 'Workspace profile',
     openSubscriptionSettings: 'Open workspace subscription settings',
+    openProfile: 'Open user profile and usage',
+    profile: 'Profile',
     localSession: 'Local session',
     planBadge: '{plan} plan',
+    quotaIndicatorAria: 'Token quota status ({percent}% remaining)',
+    quotaTooltip: {
+      planTitle: '{plan} Plan',
+      remaining: 'Remaining: {percent}%',
+      tokens: '{remaining} / {total} tokens',
+      used: 'Used: {used} tokens',
+      exceeded: 'Quota reached',
+      loading: 'Loading session quota…',
+      unavailable: 'Session quota unavailable',
+      estimatedTag: 'Includes estimated usage',
+    },
   },
 
   conversations: {
@@ -95,6 +108,13 @@ export const en = {
     startVoice: 'Start voice interaction',
     voiceMode: 'Voice mode',
     voiceChannelTag: 'Voice',
+    charCounter: '{current} / {max}',
+    charLimitExceeded: 'Message exceeds the {plan} plan limit of {max} characters ({current} entered).',
+    quotaExceededNotice:
+      'Your {plan} session token quota is exhausted. Switch to a higher plan to continue.',
+    entitlementUnavailableNotice:
+      'Unable to verify session entitlements. Retry or refresh before sending.',
+    openProfileAction: 'Open profile & plans',
   },
 
   voice: {
@@ -254,56 +274,58 @@ export const en = {
       },
     },
     subscription: {
-      activePlan: 'Active plan',
-      demoNote: 'Demo preview · local session only, no billing.',
-      recommended: 'Recommended',
-      perMonth: '/ month',
+      activePlan: 'Active session plan',
+      developmentBadge: 'Development plan',
+      demoNote:
+        'Session-scoped development plans · switching updates limits immediately without resetting consumed tokens. No billing or payments.',
+      recommended: 'Popular',
+      multiplierLabel: '{multiplier}× limit',
+      tokenQuotaLine: '{tokens} tokens / session',
+      maxMessageLine: 'Up to {chars} chars / message',
       currentPlan: 'Current Plan',
-      switchToFree: 'Switch to Free',
-      upgradeTo: 'Upgrade to {plan}',
+      switchToPlan: 'Select {plan}',
+      switching: 'Updating…',
+      overQuotaWarning:
+        'Current session usage ({used} tokens) exceeds this plan’s quota ({quota}). Selecting it blocks new messages until you switch higher.',
       plans: {
         free: {
           name: 'Free',
-          tagline: 'For users who want to explore Gramy AI.',
-          price: '$0',
+          tagline: 'Baseline session limits for exploring Gramy AI.',
           features: [
-            'Basic character interactions',
-            'Basic character moods and animations',
-            'Text conversations',
-            'Limited AI messages',
-            'Basic voice interaction demo',
-            'Standard response speed',
+            '25,000 session token quota (1×)',
+            'Up to 1,024 characters per message',
+            'Interactive companion & conversation history',
+            'Session-scoped usage accounting',
+          ],
+        },
+        lite: {
+          name: 'Lite',
+          tagline: 'Expanded session capacity for regular daily conversations.',
+          features: [
+            '375,000 session token quota (15×)',
+            'Up to 15,360 characters per message',
+            'Longer multi-turn companion context',
+            'Immediate plan switching without losing usage history',
           ],
         },
         pro: {
           name: 'Pro',
-          tagline: 'For users who want a more capable AI companion.',
-          price: '$12',
+          tagline: 'High-capacity session limits for extended companion workflows.',
           features: [
-            'Everything included in Free',
-            'Increased AI message limits',
-            'Voice conversations',
-            'More character moods and reactions',
-            'Web search',
-            'Conversation history',
-            'Personalization and character preferences',
-            'Faster response priority',
+            '625,000 session token quota (25×)',
+            'Up to 25,600 characters per message',
+            'Built for sustained deep conversations',
+            'Immediate plan switching without losing usage history',
           ],
         },
-        ultra: {
-          name: 'Ultra',
-          tagline: 'For advanced users who want to use Gramy AI as a more powerful assistant.',
-          price: '$29',
+        max: {
+          name: 'Max',
+          tagline: 'Maximum session limits for intensive long-form interactions.',
           features: [
-            'Everything included in Pro',
-            'Highest AI usage limits',
-            'Advanced voice interaction',
-            'Extended character personalization',
-            'Priority access to AI models',
-            'File uploads and file analysis',
-            'File editing',
-            'Code editing and code assistance',
-            'Advanced AI tools and future agent capabilities',
+            '1,250,000 session token quota (50×)',
+            'Up to 51,200 characters per message',
+            'Highest session token capacity available',
+            'Immediate plan switching without losing usage history',
           ],
         },
       },
@@ -690,6 +712,54 @@ export const en = {
     settingsSaveError: 'Unable to save settings locally.',
   },
 
+  profile: {
+    title: 'Profile',
+    ariaLabel: 'User profile and subscription entitlements',
+    sections: {
+      userInfo: 'User Information',
+      subscription: 'Active Subscription',
+      usage: 'Session Token Usage',
+      planManagement: 'Plan Management',
+    },
+    displayNameLabel: 'Display name',
+    displayNamePlaceholder: 'Guest',
+    displayNameHint:
+      'Shown in your workspace profile. Completely separate from {characterName}’s character identity.',
+    displayNameInvalid: 'Enter a display name up to {max} characters.',
+    editName: 'Edit',
+    savingName: 'Saving…',
+    accountStatusLabel: 'Account status',
+    guestSessionStatus: 'Guest · Session-scoped',
+    sessionIdLabel: 'Session ID',
+    sessionDevNote:
+      'Development-only browser session state. Selected plan and token usage persist across routes during this tab session and reset when a new session starts.',
+    devPlanBadge: 'Session plan · Development',
+    currentQuota: 'Token quota',
+    remainingQuota: 'Remaining',
+    maxMessageLength: 'Max message length',
+    charsCount: '{count} characters',
+    tokensCount: '{count} tokens',
+    quotaExhaustedBanner:
+      'Your session token quota is exhausted for the {plan} plan. Select a higher development plan below to restore message access.',
+    usageTotal: 'Total consumed',
+    usageInput: 'Input tokens',
+    usageOutput: 'Output tokens',
+    usageRemaining: 'Remaining tokens',
+    usagePercent: 'Quota used',
+    usageSourceLabel: 'Accounting source',
+    usageSources: {
+      none: 'No completed requests yet',
+      provider: 'Provider-reported',
+      estimated: 'Estimated locally',
+      mixed: 'Provider + local estimate',
+    },
+    estimatedTransparencyNote:
+      'One or more requests in this session did not include exact provider token usage and were accounted using local estimation.',
+    entitlementsUnavailableTitle: 'Session entitlements unavailable',
+    entitlementsUnavailableBody:
+      'Could not load your session profile or quota from the server. Sending messages is paused until entitlements are verified.',
+  },
+
   errors: {
     dismissError: 'Dismiss error',
     retryAction: 'Retry',
@@ -709,6 +779,14 @@ export const en = {
       CANCELLED: 'The response was cancelled.',
       INVALID_CONFIG:
         'The selected AI provider is not configured on the server. Check Settings → AI Assistant.',
+      MESSAGE_LENGTH_EXCEEDED:
+        'Your message exceeds the maximum character limit for your active plan.',
+      TOKEN_QUOTA_EXCEEDED:
+        'Your session token quota has been reached. Switch to a higher plan in Profile to continue.',
+      SESSION_REQUIRED:
+        'A valid session is required to send messages. Refresh the page and try again.',
+      ENTITLEMENT_UNAVAILABLE:
+        'Unable to verify your session quota right now. Please try again shortly.',
       UNKNOWN: 'An unexpected error occurred. Please try again.',
     },
   },

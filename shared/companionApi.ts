@@ -4,6 +4,14 @@ import type {
   NormalizedCompanionResponse,
 } from './companionResponseContract.ts';
 import type { ContextMonitoringSnapshot } from './contextMonitoring.ts';
+import { MAX_CATALOG_MESSAGE_LENGTH } from './subscription/subscriptionPlans.ts';
+import {
+  SESSION_API_ROUTES,
+  SESSION_ID_HEADER,
+  type EffectiveEntitlements,
+  type RequestTokenAccounting,
+  type TokenUsageMetrics,
+} from './subscription/subscriptionTypes.ts';
 
 /**
  * Shared Companion API Contracts (Frontend <-> Node.js Backend)
@@ -27,6 +35,7 @@ export const COMPANION_API_ROUTES = {
 export const DEV_CONTROLS_HEADER = 'X-Gramy-Dev-Controls' as const;
 export const PROXY_SAFE_ERRORS_HEADER = 'X-Gramy-Proxy-Safe-Errors' as const;
 export const UPSTREAM_STATUS_HEADER = 'X-Gramy-Upstream-Status' as const;
+export { SESSION_API_ROUTES, SESSION_ID_HEADER };
 
 export const SUPPORTED_BACKEND_PROVIDERS = [
   'cloudflare',
@@ -52,6 +61,10 @@ export type CompanionApiErrorCode =
   | 'TIMEOUT'
   | 'CANCELLED'
   | 'PAYLOAD_TOO_LARGE'
+  | 'MESSAGE_LENGTH_EXCEEDED'
+  | 'TOKEN_QUOTA_EXCEEDED'
+  | 'SESSION_REQUIRED'
+  | 'ENTITLEMENT_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 export interface CompanionApiMessage {
@@ -147,6 +160,9 @@ export interface CompanionApiSuccessResponse {
   usage?: CompanionApiUsageDiagnostics;
   contextMonitoring?: ContextMonitoringSnapshot;
   diagnostics?: CompanionRequestDiagnostics;
+  entitlements?: EffectiveEntitlements;
+  sessionUsage?: TokenUsageMetrics;
+  requestTokenAccounting?: RequestTokenAccounting;
 }
 
 export interface CompanionApiErrorResponse {
@@ -331,11 +347,11 @@ export interface CloudflareDiagnosticTestResponse {
 }
 
 export const REQUEST_LIMITS = {
-  maxBodyBytes: 65_536,
+  maxBodyBytes: 512_000,
   maxIdLength: 80,
   maxSystemPromptLength: 8_000,
   maxMessages: 40,
-  maxMessageLength: 2_000,
+  maxMessageLength: MAX_CATALOG_MESSAGE_LENGTH,
   maxCharacterContextBytes: 4_096,
   minOutputTokens: 16,
   maxOutputTokens: 2_048,

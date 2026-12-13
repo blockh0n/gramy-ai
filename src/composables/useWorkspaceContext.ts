@@ -3,6 +3,7 @@ import type { AppLayoutController } from '@/composables/useAppLayout';
 import type { CharacterController } from '@/composables/useCharacter';
 import type { CompanionIntelligenceController } from '@/composables/useCompanionIntelligence';
 import type { ConversationWorkspaceController } from '@/composables/useConversations';
+import type { SessionEntitlementsController } from '@/composables/useSessionEntitlements';
 import type {
   AppLocale,
   AppSettings,
@@ -16,6 +17,7 @@ export interface WorkspaceContextValue {
   conversations: ConversationWorkspaceController;
   character: CharacterController;
   intelligence: CompanionIntelligenceController;
+  sessionEntitlements: SessionEntitlementsController;
   appSettings: {
     settings: AppSettings;
     displayName: ComputedRef<string>;

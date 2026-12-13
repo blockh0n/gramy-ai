@@ -24,6 +24,7 @@ import { useAppSettings } from '@/composables/useAppSettings';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import { useConversations } from '@/composables/useConversations';
+import { useSessionEntitlements } from '@/composables/useSessionEntitlements';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { provideWorkspaceContext, useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
@@ -241,6 +242,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
         conversations,
         character,
         intelligence,
+        sessionEntitlements: useSessionEntitlements({ sessionId: 'sess_stage4_test' }),
         appSettings: {
           settings: appSettings.settings,
           displayName: appSettings.displayName,
@@ -407,11 +409,11 @@ test('Shared settings, Character Engine, and in-flight AI generation survive rou
   assert.equal(appSettings.resolvedTheme.value, 'light');
 
   await sidebarState.openSettingsSurface('subscription');
-  appSettings.selectSubscriptionPlan('ultra');
-  assert.equal(appSettings.currentPlanMeta.value.id, 'ultra');
+  appSettings.selectSubscriptionPlan('max');
+  assert.equal(appSettings.currentPlanMeta.value.id, 'max');
   assert.equal(
     SUBSCRIPTION_PLANS.map((p) => p.id).join(','),
-    'free,pro,ultra',
+    'free,lite,pro,max',
   );
 
   // 2. Playground mutations persist on the single shared Character Engine across navigation

@@ -8,6 +8,7 @@ import {
   DEV_CONTROLS_HEADER,
   PROXY_SAFE_ERRORS_HEADER,
   REQUEST_LIMITS,
+  SESSION_ID_HEADER,
   UPSTREAM_STATUS_HEADER,
 } from './shared/companionApi.ts';
 import { CompanionAIService } from './server/aiService.ts';
@@ -15,6 +16,9 @@ import { loadServerConfig } from './server/config.ts';
 import { apiErrorMiddleware, BackendApiError } from './server/errors.ts';
 import { ProviderRegistry } from './server/providers/providerRegistry.ts';
 import { createCompanionRouter } from './server/routes/companionRoutes.ts';
+import { EntitlementService } from './server/subscription/entitlementService.ts';
+import { InMemorySessionEntitlementStore } from './server/subscription/sessionEntitlementStore.ts';
+import { UsageService } from './server/subscription/usageService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,10 +59,10 @@ function createCorsMiddleware(allowedOrigins: Set<string>) {
       if (isSameOrigin || allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
-          `Content-Type, ${DEV_CONTROLS_HEADER}, ${PROXY_SAFE_ERRORS_HEADER}`,
+          `Content-Type, ${DEV_CONTROLS_HEADER}, ${PROXY_SAFE_ERRORS_HEADER}, ${SESSION_ID_HEADER}`,
         );
         res.setHeader('Access-Control-Expose-Headers', `X-Request-Id, ${UPSTREAM_STATUS_HEADER}`);
       } else if (req.method === 'OPTIONS') {
@@ -80,6 +84,9 @@ async function startServer(): Promise<void> {
   const config = loadServerConfig();
   const registry = new ProviderRegistry(config);
   const aiService = new CompanionAIService(registry, config.requestTimeoutMs);
+  const sessionEntitlementStore = new InMemorySessionEntitlementStore();
+  const usageService = new UsageService();
+  const entitlementService = new EntitlementService(sessionEntitlementStore, usageService);
 
   const app = express();
   app.disable('x-powered-by');
@@ -92,6 +99,7 @@ async function startServer(): Promise<void> {
     '/api',
     createCompanionRouter(aiService, {
       allowRuntimeProviderSwitch: config.allowRuntimeProviderSwitch,
+      entitlementService,
     }),
   );
 

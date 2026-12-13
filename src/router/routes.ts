@@ -126,6 +126,17 @@ export const APP_ROUTES: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/app/profile',
+    name: ROUTE_NAMES.profile,
+    component: () => import('@/views/sidebar/SidebarProfileRouteView.vue'),
+    meta: {
+      layer: 'secondary',
+      title: 'Profile',
+      showSidebarChrome: false,
+      parentRouteName: ROUTE_NAMES.navigation,
+    },
+  },
+  {
     path: '/app/playground',
     name: ROUTE_NAMES.playground,
     component: () => import('@/views/sidebar/SidebarPlaygroundRouteView.vue'),

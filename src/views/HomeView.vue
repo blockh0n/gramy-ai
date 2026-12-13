@@ -8,6 +8,7 @@ import { useConversations } from '@/composables/useConversations';
 import { provideWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { useCharacter } from '@/composables/useCharacter';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
+import { useSessionEntitlements } from '@/composables/useSessionEntitlements';
 import { useVoiceDemo } from '@/composables/useVoiceDemo';
 import { getLocalizedErrorMessage } from '@/i18n';
 import { setConversationValidator } from '@/router';
@@ -47,10 +48,23 @@ const character = useCharacter({
   speechHoldDurationMs: 4400,
 });
 
+const sessionEntitlements = useSessionEntitlements({
+  onPlanSynced: (planId) => {
+    selectSubscriptionPlan(planId);
+  },
+});
+
 const intelligence = useCompanionIntelligence({
   conversations,
   character,
   settings,
+  getSessionId: () => sessionEntitlements.sessionId.value,
+  onEntitlementSnapshot: (snapshot) => {
+    sessionEntitlements.applyServerSnapshot(snapshot);
+  },
+  onEntitlementError: () => {
+    void sessionEntitlements.refresh();
+  },
 });
 
 const isActiveConversationGenerating = computed(
@@ -66,6 +80,7 @@ provideWorkspaceContext({
   conversations,
   character,
   intelligence,
+  sessionEntitlements,
   appSettings: {
     settings,
     displayName,
@@ -82,6 +97,7 @@ provideWorkspaceContext({
 setConversationValidator((id) => Boolean(conversations.getConversationById(id)));
 
 onMounted(() => {
+  void sessionEntitlements.initialize();
   void router.isReady().then(() => {
     const current = router.currentRoute.value;
     if (current.meta.requiresConversation) {
@@ -105,9 +121,29 @@ function closeSidebar(): void {
   layout.closeSidebar();
 }
 
+function openProfileFromComposer(): void {
+  layout.openSidebar();
+  void router.push({ name: ROUTE_NAMES.profile });
+}
+
+const activePlanLocalizedName = computed<string | null>(() => {
+  const planId = sessionEntitlements.activePlanId.value;
+  return planId ? t(`settings.subscription.plans.${planId}.name`) : null;
+});
+
 function handleSubmitMessage(rawMessage: string): void {
   const trimmed = rawMessage.trim();
   if (!trimmed) {
+    return;
+  }
+  if (
+    sessionEntitlements.isEntitlementUnavailable.value ||
+    sessionEntitlements.isQuotaExceeded.value
+  ) {
+    return;
+  }
+  const activeMaxLength = sessionEntitlements.maxMessageLength.value;
+  if (activeMaxLength !== null && trimmed.length > activeMaxLength) {
     return;
   }
   const activeId = conversations.ensureActiveConversationId();
@@ -357,12 +393,17 @@ const hintText = computed(() => {
               key="chat-input"
               :character-name="displayName"
               :is-generating="isActiveConversationGenerating"
+              :max-message-length="sessionEntitlements.maxMessageLength.value"
+              :is-quota-exceeded="sessionEntitlements.isQuotaExceeded.value"
+              :is-entitlement-unavailable="sessionEntitlements.isEntitlementUnavailable.value"
+              :plan-name="activePlanLocalizedName"
               @submit="handleSubmitMessage"
               @typing="character.handleInputTyping"
               @focus="character.handleInputFocus"
               @blur="character.handleInputBlur"
               @start-voice="voice.startVoice"
               @cancel="intelligence.cancelGeneration"
+              @open-profile="openProfileFromComposer"
             />
           </Transition>
         </div>

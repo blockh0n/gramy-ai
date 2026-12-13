@@ -12,6 +12,7 @@ import type {
 import { DEFAULT_CHARACTER_SIZE, normalizeCharacterSize } from '@/core/characterScale';
 import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
 import { DEFAULT_LOCALE, normalizeAppLocale, setActiveI18nLocale } from '@/i18n';
+import { normalizeLegacySubscriptionPlanId } from '../../shared/subscription/subscriptionPlans';
 
 export const APP_SETTINGS_STORAGE_KEY = 'gramy.settings.v1';
 
@@ -162,11 +163,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
 
   if (isRecord(raw.subscription)) {
     const s = raw.subscription;
-    result.subscription.currentPlan = pickEnum<SubscriptionPlanId>(
-      s.currentPlan,
-      ['free', 'pro', 'ultra'],
-      DEFAULT_APP_SETTINGS.subscription.currentPlan,
-    );
+    result.subscription.currentPlan = normalizeLegacySubscriptionPlanId(s.currentPlan);
   }
 
   return result;

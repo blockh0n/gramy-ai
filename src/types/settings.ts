@@ -1,3 +1,10 @@
+import type {
+  SubscriptionPlanDefinition,
+  SubscriptionPlanId,
+} from '../../shared/subscription/subscriptionTypes';
+
+export type { SubscriptionPlanId };
+
 export type AppLocale = 'en' | 'ru';
 
 export type ThemeAppearance = 'dark' | 'light' | 'system';
@@ -10,23 +17,13 @@ export type ResponseLength = 'short' | 'balanced' | 'detailed';
 
 export type VoiceOptionId = 'soft-cloud' | 'warm-breeze' | 'crisp-mist' | 'calm-echo';
 
-export type SubscriptionPlanId = 'free' | 'pro' | 'ultra';
-
 export interface VoiceOption {
   id: VoiceOptionId;
   name: string;
   tone: string;
 }
 
-export interface SubscriptionPlan {
-  id: SubscriptionPlanId;
-  name: string;
-  tagline: string;
-  priceMonthly: string;
-  billingPeriod: string;
-  highlight?: boolean;
-  features: string[];
-}
+export type SubscriptionPlan = SubscriptionPlanDefinition;
 
 export interface AppSettings {
   general: {

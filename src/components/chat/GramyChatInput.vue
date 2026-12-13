@@ -5,11 +5,19 @@ import { useI18n } from 'vue-i18n';
 interface Props {
   characterName?: string;
   isGenerating?: boolean;
+  maxMessageLength?: number | null;
+  isQuotaExceeded?: boolean;
+  isEntitlementUnavailable?: boolean;
+  planName?: string | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   characterName: 'Gramy',
   isGenerating: false,
+  maxMessageLength: null,
+  isQuotaExceeded: false,
+  isEntitlementUnavailable: false,
+  planName: null,
 });
 
 const emit = defineEmits<{
@@ -19,20 +27,79 @@ const emit = defineEmits<{
   (e: 'blur'): void;
   (e: 'start-voice'): void;
   (e: 'cancel'): void;
+  (e: 'open-profile'): void;
 }>();
 
-const { t } = useI18n();
+const { t, n } = useI18n();
 
 const draft = ref('');
 const isFocused = ref(false);
 const inputRef = ref<HTMLInputElement | null>(null);
 
-const canSubmit = computed(() => !props.isGenerating && draft.value.trim().length > 0);
+const currentLength = computed(() => draft.value.length);
+const trimmedLength = computed(() => draft.value.trim().length);
+const effectiveMaxLength = computed<number | null>(() =>
+  typeof props.maxMessageLength === 'number' && props.maxMessageLength > 0
+    ? props.maxMessageLength
+    : null,
+);
+
+const isOverLimit = computed<boolean>(
+  () => effectiveMaxLength.value !== null && currentLength.value > effectiveMaxLength.value,
+);
+
+const isNearLimit = computed<boolean>(
+  () =>
+    effectiveMaxLength.value !== null &&
+    !isOverLimit.value &&
+    currentLength.value >= Math.floor(effectiveMaxLength.value * 0.85),
+);
+
+const isBlockedByEntitlement = computed<boolean>(
+  () => props.isQuotaExceeded || props.isEntitlementUnavailable,
+);
+
+const canSubmit = computed<boolean>(
+  () =>
+    !props.isGenerating &&
+    !isBlockedByEntitlement.value &&
+    !isOverLimit.value &&
+    trimmedLength.value > 0,
+);
+
 const placeholderText = computed(() =>
   props.isGenerating
     ? t('conversations.thinkingPlaceholder', { name: props.characterName })
     : t('conversations.inputPlaceholder', { name: props.characterName }),
 );
+
+const counterText = computed<string | null>(() => {
+  if (effectiveMaxLength.value === null) {
+    return null;
+  }
+  return t('conversations.charCounter', {
+    current: n(currentLength.value, 'integer'),
+    max: n(effectiveMaxLength.value, 'integer'),
+  });
+});
+
+const validationNotice = computed<string | null>(() => {
+  const activePlanLabel = props.planName ?? t('settings.subscription.plans.free.name');
+  if (props.isEntitlementUnavailable) {
+    return t('conversations.entitlementUnavailableNotice');
+  }
+  if (props.isQuotaExceeded) {
+    return t('conversations.quotaExceededNotice', { plan: activePlanLabel });
+  }
+  if (isOverLimit.value && effectiveMaxLength.value !== null) {
+    return t('conversations.charLimitExceeded', {
+      plan: activePlanLabel,
+      max: n(effectiveMaxLength.value, 'integer'),
+      current: n(currentLength.value, 'integer'),
+    });
+  }
+  return null;
+});
 
 function handleInput(event: Event): void {
   const target = event.target as HTMLInputElement;
@@ -51,7 +118,7 @@ function handleBlur(): void {
 }
 
 function handleSubmit(): void {
-  if (props.isGenerating) {
+  if (!canSubmit.value) {
     return;
   }
   const value = draft.value.trim();
@@ -64,99 +131,137 @@ function handleSubmit(): void {
 </script>
 
 <template>
-  <form
-    class="chat-input"
-    :class="{ 'chat-input--focused': isFocused }"
-    @submit.prevent="handleSubmit"
-  >
-    <label for="gramy-message-input" class="sr-only">
-      {{ placeholderText }}
-    </label>
+  <div class="chat-composer">
+    <form
+      class="chat-input"
+      :class="{
+        'chat-input--focused': isFocused,
+        'chat-input--invalid': isOverLimit || isBlockedByEntitlement,
+      }"
+      @submit.prevent="handleSubmit"
+    >
+      <label for="gramy-message-input" class="sr-only">
+        {{ placeholderText }}
+      </label>
 
-    <input
-      id="gramy-message-input"
-      ref="inputRef"
-      :value="draft"
-      type="text"
-      class="chat-input__field"
-      :placeholder="placeholderText"
-      autocomplete="off"
-      spellcheck="true"
-      maxlength="240"
-      @input="handleInput"
-      @focus="handleFocus"
-      @blur="handleBlur"
-    />
+      <input
+        id="gramy-message-input"
+        ref="inputRef"
+        :value="draft"
+        type="text"
+        class="chat-input__field"
+        :placeholder="placeholderText"
+        :aria-invalid="isOverLimit || isBlockedByEntitlement ? 'true' : undefined"
+        :aria-describedby="validationNotice ? 'gramy-message-validation' : undefined"
+        autocomplete="off"
+        spellcheck="true"
+        @input="handleInput"
+        @focus="handleFocus"
+        @blur="handleBlur"
+      />
 
-    <div class="chat-input__actions">
-      <button
-        type="button"
-        class="chat-input__mic"
-        :disabled="isGenerating"
-        :aria-label="t('conversations.startVoice')"
-        :title="t('conversations.voiceMode')"
-        @click="emit('start-voice')"
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.9"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+      <div class="chat-input__actions">
+        <button
+          type="button"
+          class="chat-input__mic"
+          :disabled="isGenerating || isBlockedByEntitlement"
+          :aria-label="t('conversations.startVoice')"
+          :title="t('conversations.voiceMode')"
+          @click="emit('start-voice')"
         >
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-          <line x1="12" x2="12" y1="19" y2="22" />
-        </svg>
-      </button>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </button>
 
-      <button
-        v-if="isGenerating"
-        type="button"
-        class="chat-input__cancel"
-        :aria-label="t('conversations.cancelResponse')"
-        :title="t('conversations.cancelResponse')"
-        @click="emit('cancel')"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          aria-hidden="true"
+        <button
+          v-if="isGenerating"
+          type="button"
+          class="chat-input__cancel"
+          :aria-label="t('conversations.cancelResponse')"
+          :title="t('conversations.cancelResponse')"
+          @click="emit('cancel')"
         >
-          <rect x="5" y="5" width="14" height="14" rx="3" />
-        </svg>
-      </button>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <rect x="5" y="5" width="14" height="14" rx="3" />
+          </svg>
+        </button>
 
-      <button
-        v-else
-        type="submit"
-        class="chat-input__send"
-        :disabled="!canSubmit"
-        :aria-label="t('conversations.sendMessage')"
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+        <button
+          v-else
+          type="submit"
+          class="chat-input__send"
+          :disabled="!canSubmit"
+          :aria-label="t('conversations.sendMessage')"
         >
-          <path d="M12 19V5" />
-          <path d="m5 12 7-7 7 7" />
-        </svg>
-      </button>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 19V5" />
+            <path d="m5 12 7-7 7 7" />
+          </svg>
+        </button>
+      </div>
+    </form>
+
+    <div v-if="counterText || validationNotice" class="chat-composer__meta">
+      <div
+        v-if="validationNotice"
+        id="gramy-message-validation"
+        class="chat-composer__validation"
+        role="alert"
+        aria-live="polite"
+      >
+        <span>{{ validationNotice }}</span>
+        <button
+          v-if="isQuotaExceeded || isOverLimit"
+          type="button"
+          class="chat-composer__profile-link"
+          @click="emit('open-profile')"
+        >
+          {{ t('conversations.openProfileAction') }}
+        </button>
+      </div>
+
+      <span
+        v-if="counterText"
+        class="chat-composer__counter"
+        :class="{
+          'chat-composer__counter--warn': isNearLimit,
+          'chat-composer__counter--exceeded': isOverLimit,
+        }"
+        aria-live="polite"
+      >
+        {{ counterText }}
+      </span>
     </div>
-  </form>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -172,9 +277,82 @@ function handleSubmit(): void {
   border: 0;
 }
 
-.chat-input {
+.chat-composer {
   width: 100%;
   max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  &__meta {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 14px;
+    min-height: 16px;
+
+    @include mobile-only {
+      padding: 0 10px;
+    }
+  }
+
+  &__validation {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 0.72rem;
+    line-height: 1.38;
+    color: #f08e9a;
+  }
+
+  &__profile-link {
+    border: none;
+    background: transparent;
+    padding: 0;
+    color: $color-accent-text;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    &:hover {
+      color: $color-text-primary;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+      border-radius: 4px;
+    }
+  }
+
+  &__counter {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    line-height: 1.35;
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    transition: color $duration-fast $ease-out-expo;
+
+    &--warn {
+      color: #f2c46d;
+    }
+
+    &--exceeded {
+      color: #f08e9a;
+      font-weight: 600;
+    }
+  }
+}
+
+.chat-input {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -192,6 +370,10 @@ function handleSubmit(): void {
       inset 0 1px 0 $glass-specular,
       0 12px 32px $glass-shadow,
       0 0 0 4px rgba($color-lavender-300, 0.11);
+  }
+
+  &--invalid {
+    border-color: rgba(240, 142, 154, 0.55);
   }
 
   &__field {

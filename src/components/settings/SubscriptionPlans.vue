@@ -5,20 +5,38 @@ import { SUBSCRIPTION_PLANS } from '@/data/subscriptionPlans';
 import type { SubscriptionPlan, SubscriptionPlanId } from '@/types/settings';
 
 interface Props {
-  currentPlan: SubscriptionPlanId;
+  currentPlan: SubscriptionPlanId | null;
+  plans?: readonly SubscriptionPlan[];
+  consumedTokens?: number;
+  isUpdating?: boolean;
+  errorMessage?: string | null;
+  hideSummary?: boolean;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  plans: () => SUBSCRIPTION_PLANS,
+  consumedTokens: 0,
+  isUpdating: false,
+  errorMessage: null,
+  hideSummary: false,
+});
 
 const emit = defineEmits<{
   (e: 'select-plan', planId: SubscriptionPlanId): void;
 }>();
 
-const { t } = useI18n();
+const { t, n } = useI18n();
 
-const activePlan = computed(
-  () => SUBSCRIPTION_PLANS.find((p) => p.id === props.currentPlan) ?? SUBSCRIPTION_PLANS[0],
+const catalogPlans = computed<readonly SubscriptionPlan[]>(() =>
+  props.plans.length > 0 ? props.plans : SUBSCRIPTION_PLANS,
 );
+
+const activePlan = computed<SubscriptionPlan | null>(() => {
+  if (!props.currentPlan) {
+    return null;
+  }
+  return catalogPlans.value.find((p) => p.id === props.currentPlan) ?? null;
+});
 
 function getPlanName(planId: SubscriptionPlanId): string {
   return t(`settings.subscription.plans.${planId}.name`);
@@ -28,31 +46,44 @@ function getActionLabel(plan: SubscriptionPlan): string {
   if (plan.id === props.currentPlan) {
     return t('settings.subscription.currentPlan');
   }
-  if (plan.id === 'free') {
-    return t('settings.subscription.switchToFree');
+  if (props.isUpdating) {
+    return t('settings.subscription.switching');
   }
-  return t('settings.subscription.upgradeTo', { plan: getPlanName(plan.id) });
+  return t('settings.subscription.switchToPlan', { plan: getPlanName(plan.id) });
+}
+
+function wouldExceedPlanQuota(plan: SubscriptionPlan): boolean {
+  return plan.id !== props.currentPlan && props.consumedTokens > plan.tokenQuota;
 }
 </script>
 
 <template>
   <div class="subscription-view">
-    <div class="subscription-view__summary">
+    <div v-if="!hideSummary" class="subscription-view__summary">
       <div class="subscription-view__active-line">
         <span class="subscription-view__active-label">
           {{ t('settings.subscription.activePlan') }}
         </span>
         <span class="subscription-view__sep" aria-hidden="true">·</span>
-        <strong class="subscription-view__active-name">{{ getPlanName(activePlan.id) }}</strong>
+        <strong class="subscription-view__active-name">
+          {{ activePlan ? getPlanName(activePlan.id) : t('common.unavailable') }}
+        </strong>
+        <span class="subscription-view__dev-tag">
+          {{ t('settings.subscription.developmentBadge') }}
+        </span>
       </div>
       <p class="subscription-view__note">
         {{ t('settings.subscription.demoNote') }}
       </p>
     </div>
 
+    <p v-if="errorMessage" class="subscription-view__error" role="alert">
+      {{ errorMessage }}
+    </p>
+
     <div class="plans-grid">
       <article
-        v-for="plan in SUBSCRIPTION_PLANS"
+        v-for="plan in catalogPlans"
         :key="plan.id"
         class="plan-card"
         :class="{
@@ -69,19 +100,29 @@ function getActionLabel(plan: SubscriptionPlan): string {
             >
               {{ t('common.active') }}
             </span>
-            <span
-              v-else-if="plan.highlight"
-              class="plan-card__meta"
-            >
+            <span v-else-if="plan.highlight" class="plan-card__meta">
               {{ t('settings.subscription.recommended') }}
             </span>
           </div>
 
-          <div class="plan-card__price-row">
-            <span class="plan-card__price">
-              {{ t(`settings.subscription.plans.${plan.id}.price`) }}
+          <div class="plan-card__limits">
+            <span class="plan-card__multiplier">
+              {{ t('settings.subscription.multiplierLabel', { multiplier: plan.multiplier }) }}
             </span>
-            <span class="plan-card__period">{{ t('settings.subscription.perMonth') }}</span>
+            <span class="plan-card__limit-line">
+              {{
+                t('settings.subscription.tokenQuotaLine', {
+                  tokens: n(plan.tokenQuota, 'integer'),
+                })
+              }}
+            </span>
+            <span class="plan-card__limit-line">
+              {{
+                t('settings.subscription.maxMessageLine', {
+                  chars: n(plan.maxMessageLength, 'integer'),
+                })
+              }}
+            </span>
           </div>
 
           <p class="plan-card__tagline">
@@ -113,6 +154,15 @@ function getActionLabel(plan: SubscriptionPlan): string {
           </li>
         </ul>
 
+        <p v-if="wouldExceedPlanQuota(plan)" class="plan-card__warning">
+          {{
+            t('settings.subscription.overQuotaWarning', {
+              used: n(consumedTokens, 'integer'),
+              quota: n(plan.tokenQuota, 'integer'),
+            })
+          }}
+        </p>
+
         <button
           type="button"
           class="plan-card__cta"
@@ -120,7 +170,7 @@ function getActionLabel(plan: SubscriptionPlan): string {
             'plan-card__cta--primary': plan.highlight && plan.id !== currentPlan,
             'plan-card__cta--current': plan.id === currentPlan,
           }"
-          :disabled="plan.id === currentPlan"
+          :disabled="plan.id === currentPlan || isUpdating"
           @click="emit('select-plan', plan.id)"
         >
           {{ getActionLabel(plan) }}
@@ -134,12 +184,12 @@ function getActionLabel(plan: SubscriptionPlan): string {
 .subscription-view {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 
   &__summary {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     padding-bottom: 14px;
     border-bottom: 1px solid $color-border-subtle;
   }
@@ -147,7 +197,8 @@ function getActionLabel(plan: SubscriptionPlan): string {
   &__active-line {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     font-size: $font-size-sm;
   }
 
@@ -164,15 +215,33 @@ function getActionLabel(plan: SubscriptionPlan): string {
     font-weight: 600;
   }
 
+  &__dev-tag {
+    margin-left: auto;
+    font-size: 0.675rem;
+    font-weight: 500;
+    color: $color-text-muted;
+  }
+
   &__note {
     font-size: $font-size-xs;
+    line-height: 1.45;
     color: $color-text-muted;
+  }
+
+  &__error {
+    padding: 9px 12px;
+    border-radius: $radius-sm;
+    border: 1px solid rgba(240, 142, 154, 0.35);
+    background-color: rgba(240, 142, 154, 0.08);
+    color: #f08e9a;
+    font-size: $font-size-xs;
+    line-height: 1.4;
   }
 }
 
 .plans-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 
@@ -180,8 +249,8 @@ function getActionLabel(plan: SubscriptionPlan): string {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
+  gap: 14px;
+  padding: 15px;
   border-radius: $radius-md;
   background-color: var(--control-subtle-bg);
   border: 1px solid $color-border-subtle;
@@ -233,45 +302,45 @@ function getActionLabel(plan: SubscriptionPlan): string {
     }
   }
 
-  &__price-row {
+  &__limits {
     display: flex;
-    align-items: baseline;
-    gap: 4px;
-  }
-
-  &__price {
-    font-size: 1.5rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: $color-text-primary;
+    flex-direction: column;
+    gap: 3px;
     font-variant-numeric: tabular-nums;
   }
 
-  &__period {
+  &__multiplier {
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: $color-text-primary;
+  }
+
+  &__limit-line {
     font-size: $font-size-xs;
-    color: $color-text-muted;
+    color: $color-text-secondary;
   }
 
   &__tagline {
     font-size: $font-size-xs;
-    line-height: 1.45;
-    color: $color-text-secondary;
+    line-height: 1.42;
+    color: $color-text-muted;
   }
 
   &__features {
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 7px;
     flex: 1;
   }
 
   &__feature {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: 7px;
     font-size: $font-size-xs;
-    line-height: 1.42;
+    line-height: 1.4;
     color: $color-text-secondary;
   }
 
@@ -281,9 +350,19 @@ function getActionLabel(plan: SubscriptionPlan): string {
     color: $color-accent-text;
   }
 
+  &__warning {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(240, 156, 103, 0.32);
+    background-color: rgba(240, 156, 103, 0.08);
+    color: #f0b78a;
+    font-size: 0.7rem;
+    line-height: 1.4;
+  }
+
   &__cta {
     width: 100%;
-    min-height: 40px;
+    min-height: 38px;
     padding: 0 12px;
     border-radius: $radius-sm;
     border: 1px solid $color-border-hover;
@@ -306,6 +385,11 @@ function getActionLabel(plan: SubscriptionPlan): string {
       @include focus-ring;
     }
 
+    &:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+
     &--primary {
       border-color: transparent;
       background-color: $color-accent-surface;
@@ -321,6 +405,7 @@ function getActionLabel(plan: SubscriptionPlan): string {
       border-color: $color-border-subtle;
       background-color: transparent;
       color: $color-text-muted;
+      opacity: 1;
       cursor: default;
     }
   }

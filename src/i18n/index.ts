@@ -294,6 +294,10 @@ const KNOWN_ERROR_CODES: readonly AIErrorCode[] = [
   'RATE_LIMIT',
   'CANCELLED',
   'INVALID_CONFIG',
+  'MESSAGE_LENGTH_EXCEEDED',
+  'TOKEN_QUOTA_EXCEEDED',
+  'SESSION_REQUIRED',
+  'ENTITLEMENT_UNAVAILABLE',
 ] as const;
 
 export function isKnownAIErrorCode(code: unknown): code is AIErrorCode {

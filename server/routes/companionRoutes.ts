@@ -1,13 +1,18 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { DEV_CONTROLS_HEADER } from '../../shared/companionApi.ts';
+import { DEV_CONTROLS_HEADER, SESSION_ID_HEADER } from '../../shared/companionApi.ts';
 import type { CompanionAIService } from '../aiService.ts';
 import { BackendApiError } from '../errors.ts';
+import type {
+  EntitlementService,
+  QuotaReservationHandle,
+} from '../subscription/entitlementService.ts';
 import {
   validateCloudflareDiagnosticTestRequest,
   validateCompanionRequest,
   validateSetActiveModelRequest,
   validateSetActiveProviderRequest,
 } from '../validation.ts';
+import { createSessionRouter } from './sessionRoutes.ts';
 
 export interface CompanionRouterOptions {
   /**
@@ -15,6 +20,11 @@ export interface CompanionRouterOptions {
    * Defaults to true outside production and false in production.
    */
   allowRuntimeProviderSwitch?: boolean;
+  /**
+   * Authoritative session-scoped entitlement and token usage service.
+   * Always provided in runtime server bootstrap; optional only for isolated legacy provider unit tests.
+   */
+  entitlementService?: EntitlementService;
 }
 
 /**
@@ -65,6 +75,8 @@ export function createCompanionRouter(
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(aiService.getHealth());
   });
+
+  router.use(createSessionRouter(options.entitlementService));
 
   router.get('/providers', requireDeveloperAccess, (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -150,6 +162,8 @@ export function createCompanionRouter(
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const abortController = new AbortController();
       let externalAbortReason: 'client-disconnected' | null = null;
+      let reservation: QuotaReservationHandle | null = null;
+      let usageCommitted = false;
 
       const handleClientDisconnect = (): void => {
         if (!res.writableEnded) {
@@ -161,13 +175,58 @@ export function createCompanionRouter(
       res.on('close', handleClientDisconnect);
 
       try {
+        const entitlementService = options.entitlementService;
+        const validatedSessionId = entitlementService
+          ? entitlementService.validateSessionId(req.header(SESSION_ID_HEADER))
+          : null;
+
         const validated = validateCompanionRequest(req.body);
         res.setHeader('X-Request-Id', validated.requestId);
+
+        if (entitlementService && validatedSessionId) {
+          reservation = entitlementService.authorizeAndReserveRequest(
+            validatedSessionId,
+            validated,
+          );
+        }
+
         const result = await aiService.respond(validated, abortController.signal, {
           externalAbortReason: () => externalAbortReason,
         });
 
         if (abortController.signal.aborted || res.writableEnded) {
+          return;
+        }
+
+        if (entitlementService && reservation) {
+          const providerMode =
+            result.contextMonitoring?.providerMode === 'mock' || result.provider === 'mock'
+              ? 'mock'
+              : 'real';
+
+          const accounting = entitlementService.getUsageService().normalizeRequestTokenUsage({
+            providerMode,
+            providerUsage: result.usage ?? null,
+            systemPrompt: validated.systemPrompt,
+            messages: validated.messages,
+            userMessage: validated.userMessage,
+            responseText: JSON.stringify(result.response),
+          });
+
+          const commitResult = entitlementService.commitReservation(
+            reservation.sessionId,
+            reservation.requestId,
+            accounting,
+          );
+          usageCommitted = true;
+
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(200).json({
+            ...result,
+            entitlements: commitResult.entitlements,
+            sessionUsage: commitResult.usage,
+            requestTokenAccounting: accounting,
+          });
           return;
         }
 
@@ -179,6 +238,12 @@ export function createCompanionRouter(
         }
         next(err);
       } finally {
+        if (options.entitlementService && reservation && !usageCommitted) {
+          options.entitlementService.releaseReservation(
+            reservation.sessionId,
+            reservation.requestId,
+          );
+        }
         res.off('close', handleClientDisconnect);
       }
     },

@@ -13,6 +13,7 @@ export const ROUTE_NAMES = {
   settingsCharacter: 'sidebar-settings-character',
   settingsVoice: 'sidebar-settings-voice',
   settingsAssistant: 'sidebar-settings-assistant',
+  profile: 'sidebar-profile',
   playground: 'sidebar-playground',
 } as const;
 

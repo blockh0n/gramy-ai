@@ -15,7 +15,8 @@ import type { SettingsSurfaceKey } from '@/router/types';
 
 const { t } = useI18n();
 const route = useRoute();
-const { layout, conversations, appSettings, intelligence } = useWorkspaceContext();
+const { layout, conversations, appSettings, intelligence, sessionEntitlements } =
+  useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
 
 const surfaceKey = computed<SettingsSurfaceKey>(
@@ -29,6 +30,8 @@ watch(
   (key) => {
     if (key === 'assistant') {
       void intelligence.refreshProviders();
+    } else if (key === 'subscription') {
+      void sessionEntitlements.refresh();
     }
   },
   { immediate: true },
@@ -127,8 +130,14 @@ watch(
 
       <SubscriptionPlans
         v-else-if="surfaceKey === 'subscription'"
-        :current-plan="appSettings.settings.subscription.currentPlan"
-        @select-plan="appSettings.selectSubscriptionPlan"
+        :current-plan="sessionEntitlements.activePlanId.value"
+        :plans="sessionEntitlements.availablePlans.value"
+        :consumed-tokens="sessionEntitlements.consumedTokens.value"
+        :is-updating="sessionEntitlements.isUpdatingPlan.value"
+        :error-message="
+          sessionEntitlements.mutationError.value ?? sessionEntitlements.loadError.value
+        "
+        @select-plan="sessionEntitlements.switchPlan"
       />
     </div>
   </section>

@@ -44,7 +44,11 @@ export type AIErrorCode =
   | 'TIMEOUT'
   | 'RATE_LIMIT'
   | 'CANCELLED'
-  | 'INVALID_CONFIG';
+  | 'INVALID_CONFIG'
+  | 'MESSAGE_LENGTH_EXCEEDED'
+  | 'TOKEN_QUOTA_EXCEEDED'
+  | 'SESSION_REQUIRED'
+  | 'ENTITLEMENT_UNAVAILABLE';
 
 export type MockFaultMode =
   | 'none'

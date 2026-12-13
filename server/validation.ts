@@ -10,6 +10,15 @@ import {
   type CompanionApiMessage,
   type CompanionApiRequestPayload,
 } from '../shared/companionApi.ts';
+import { isValidSubscriptionPlanId } from '../shared/subscription/subscriptionPlans.ts';
+import {
+  SUBSCRIPTION_PLAN_IDS,
+  type SubscriptionPlanId,
+} from '../shared/subscription/subscriptionTypes.ts';
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  sanitizeProfileDisplayName,
+} from '../shared/subscription/subscriptionUtils.ts';
 import { BackendApiError } from './errors.ts';
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9._:-]+$/;
@@ -227,9 +236,19 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
     reject('Request body must be a JSON object.');
   }
 
-  // Never allow callers to pass arbitrary provider/model overrides or credentials
-  if ('provider' in body || 'model' in body || 'apiKey' in body) {
-    reject('Provider selection, model overrides, and credentials are managed exclusively by the server.');
+  // Never allow callers to pass arbitrary provider/model overrides, credentials, or entitlement claims
+  if (
+    'provider' in body ||
+    'model' in body ||
+    'apiKey' in body ||
+    'subscriptionPlan' in body ||
+    'entitlements' in body ||
+    'usage' in body ||
+    'tokenQuota' in body
+  ) {
+    reject(
+      'Provider selection, model overrides, credentials, and entitlements are managed exclusively by the server.',
+    );
   }
 
   const requestId = validateId(body.requestId, 'requestId');
@@ -250,7 +269,12 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
   }
   const userMessage = body.userMessage.trim();
   if (userMessage.length > REQUEST_LIMITS.maxMessageLength) {
-    reject(`"userMessage" exceeds the ${REQUEST_LIMITS.maxMessageLength} character limit.`);
+    throw new BackendApiError(
+      'MESSAGE_LENGTH_EXCEEDED',
+      `Message length (${userMessage.length.toLocaleString()} characters) exceeds the maximum allowed message length of ${REQUEST_LIMITS.maxMessageLength.toLocaleString()} characters.`,
+      400,
+      false,
+    );
   }
 
   const messages = validateMessages(body.messages);
@@ -384,3 +408,57 @@ export function validateCloudflareDiagnosticTestRequest(
 
   return normalized as CloudflareDiagnosticProbeMode;
 }
+
+/**
+ * Validates PATCH /api/session/profile payloads.
+ * Strictly allows only { displayName: string } so callers cannot mutate
+ * quota, usage, subscriptionPlan, sessionId, or accountStatus.
+ */
+export function validateUpdateProfileRequest(body: unknown): { displayName: string } {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object with a "displayName" field.');
+  }
+
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'displayName') {
+    reject('Request body must contain only the "displayName" field.');
+  }
+
+  const sanitized = sanitizeProfileDisplayName(body.displayName);
+  if (!sanitized) {
+    reject(
+      `"displayName" must be a non-empty string up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+    );
+  }
+
+  return { displayName: sanitized };
+}
+
+/**
+ * Validates POST /api/session/subscription payloads.
+ * Strictly allows only { planId: 'free' | 'lite' | 'pro' | 'max' }.
+ */
+export function validateSwitchSubscriptionRequest(body: unknown): { planId: SubscriptionPlanId } {
+  if (!isPlainObject(body)) {
+    reject('Request body must be a JSON object with a "planId" field.');
+  }
+
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'planId') {
+    reject('Request body must contain only the "planId" field.');
+  }
+
+  if (typeof body.planId !== 'string') {
+    reject('"planId" must be a non-empty string.');
+  }
+
+  const normalized = body.planId.trim().toLowerCase();
+  if (!isValidSubscriptionPlanId(normalized)) {
+    reject(
+      `Unsupported subscription plan "${body.planId}". Supported plans: ${SUBSCRIPTION_PLAN_IDS.join(', ')}.`,
+    );
+  }
+
+  return { planId: normalized };
+}
+

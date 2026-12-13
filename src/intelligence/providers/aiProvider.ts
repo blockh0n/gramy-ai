@@ -2,6 +2,7 @@ import {
   COMPANION_API_ROUTES,
   DEV_CONTROLS_HEADER,
   PROXY_SAFE_ERRORS_HEADER,
+  SESSION_ID_HEADER,
   UPSTREAM_STATUS_HEADER,
   type BackendProviderId,
   type CloudflareDiagnosticProbeMode,
@@ -19,6 +20,12 @@ import {
   type SetActiveProviderResponse,
 } from '../../../shared/companionApi';
 import type { ContextMonitoringSnapshot } from '../../../shared/contextMonitoring';
+import type {
+  EffectiveEntitlements,
+  RequestTokenAccounting,
+  TokenUsageMetrics,
+} from '../../../shared/subscription/subscriptionTypes';
+import { getOrCreateClientSessionId } from '@/services/sessionApi';
 import {
   CompanionAIError,
   type AIErrorCode,
@@ -55,6 +62,8 @@ export interface BackendProxyProviderOptions {
   providerLabel?: string;
   /** Optional minimum client timeout override (used by tests for deterministic timeout checks). */
   minTimeoutMs?: number;
+  /** Optional provider for the active session identifier header (defaults to sessionStorage ID). */
+  getSessionId?: () => string;
 }
 
 export interface PerRequestProxyDiagnostics {
@@ -64,6 +73,9 @@ export interface PerRequestProxyDiagnostics {
   usage: ProviderUsageDiagnostics | null;
   contextMonitoring: ContextMonitoringSnapshot | null;
   diagnostics: CompanionRequestDiagnostics;
+  entitlements?: EffectiveEntitlements | null;
+  sessionUsage?: TokenUsageMetrics | null;
+  requestTokenAccounting?: RequestTokenAccounting | null;
 }
 
 export interface HtmlResponseInspection {
@@ -235,6 +247,14 @@ function mapServerErrorCode(code: CompanionApiErrorCode | string | undefined): A
       return 'TIMEOUT';
     case 'CANCELLED':
       return 'CANCELLED';
+    case 'MESSAGE_LENGTH_EXCEEDED':
+      return 'MESSAGE_LENGTH_EXCEEDED';
+    case 'TOKEN_QUOTA_EXCEEDED':
+      return 'TOKEN_QUOTA_EXCEEDED';
+    case 'SESSION_REQUIRED':
+      return 'SESSION_REQUIRED';
+    case 'ENTITLEMENT_UNAVAILABLE':
+      return 'ENTITLEMENT_UNAVAILABLE';
     default:
       return 'PROVIDER_ERROR';
   }
@@ -292,6 +312,7 @@ export class BackendProxyAIProvider implements AIProvider {
   private readonly cloudflareDiagnosticTestUrl: string;
   private readonly baseLabel: string;
   private readonly minTimeoutMs: number;
+  private readonly getSessionId: () => string;
 
   private _model = 'server-managed';
   private _connectionStatus: AIProviderConnectionStatus = 'unconfigured';
@@ -319,6 +340,7 @@ export class BackendProxyAIProvider implements AIProvider {
       typeof options.minTimeoutMs === 'number' && options.minTimeoutMs > 0
         ? options.minTimeoutMs
         : DEFAULT_FRONTEND_MIN_TIMEOUT_MS;
+    this.getSessionId = options.getSessionId ?? (() => getOrCreateClientSessionId());
   }
 
   get name(): string {
@@ -846,12 +868,14 @@ export class BackendProxyAIProvider implements AIProvider {
     }, timeoutMs);
 
     try {
+      const sessionId = this.getSessionId();
       const response = await fetch(this.endpointUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           [PROXY_SAFE_ERRORS_HEADER]: '1',
+          [SESSION_ID_HEADER]: sessionId,
         },
         cache: 'no-store',
         signal: controller.signal,
@@ -1051,6 +1075,9 @@ export class BackendProxyAIProvider implements AIProvider {
         usage,
         contextMonitoring,
         diagnostics,
+        entitlements: parsedBody.entitlements ?? null,
+        sessionUsage: parsedBody.sessionUsage ?? null,
+        requestTokenAccounting: parsedBody.requestTokenAccounting ?? null,
       });
 
       this._connectionStatus = 'ready';
