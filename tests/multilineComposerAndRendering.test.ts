@@ -25,6 +25,8 @@ import {
 import { prepareMessageForRender } from '@/core/messageFormatting';
 import { getPersonalityProfileById } from '@/core/personalityEngine';
 import { useConversations } from '@/composables/useConversations';
+import { createConversationRepository } from '@/services/storage/conversationRepository';
+import { createMemoryStorageBackend } from '@/services/storage/indexedDb';
 import { useCompanionIntelligence } from '@/composables/useCompanionIntelligence';
 import type { CharacterController } from '@/composables/useCharacter';
 import { buildCompanionAIRequest } from '@/intelligence/contextBuilder';
@@ -72,28 +74,6 @@ function createTestSettings(): AppSettings {
       currentPlan: 'free',
     },
   };
-}
-
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>();
-  get length(): number {
-    return this.store.size;
-  }
-  clear(): void {
-    this.store.clear();
-  }
-  getItem(key: string): string | null {
-    return this.store.has(key) ? (this.store.get(key) ?? null) : null;
-  }
-  key(index: number): string | null {
-    return Array.from(this.store.keys())[index] ?? null;
-  }
-  removeItem(key: string): void {
-    this.store.delete(key);
-  }
-  setItem(key: string, value: string): void {
-    this.store.set(key, String(value));
-  }
 }
 
 interface MockTextareaElement {
@@ -526,53 +506,59 @@ test('Stage 4 & 2 — Vue SFC components compile cleanly, preserve whitespace sa
 // 5. Persistence, Backend Validation & Assistant Response Pipeline Tests
 // ============================================================================
 
-test('Stage 3.2 — multiline messages survive conversation switching and sessionStorage reload restoration', async () => {
-  const originalWindow = (globalThis as { window?: unknown }).window;
-  const storage = new MemoryStorage();
-  (globalThis as { window: unknown }).window = { sessionStorage: storage };
+test('Stage 3.2 — multiline messages survive conversation switching and persistent local reload restoration', async () => {
+  const backend = createMemoryStorageBackend();
 
   const userPrompt =
     'Привет.\n\nРасскажи о последних изменениях BTC.\n\nТакже объясни, как это может повлиять на рынок.';
   const assistantReply =
     'Вот краткий обзор:\n\n1. Цена показала повышенную волатильность.\n2. Объёмы торгов выросли.\n\n  Примечание: рынок реагирует на макроэкономику.';
 
-  try {
-    const convA = useConversations({ persist: true });
-    const firstChat = convA.createConversation(true);
-    convA.appendMessageToConversation(firstChat.id, 'user', userPrompt, 'text');
-    convA.appendMessageToConversation(firstChat.id, 'assistant', assistantReply, 'text');
+  const repoA = createConversationRepository({ backend });
+  const convA = useConversations({
+    persist: true,
+    repository: repoA,
+    debounceMs: 0,
+    autoInitialize: false,
+  });
+  await convA.initialize();
 
-    // Auto-generated sidebar title should stay cleanly single-line
-    const firstUpdated = convA.getConversationById(firstChat.id);
-    assert.ok(firstUpdated);
-    assert.equal(firstUpdated.title.includes('\n'), false);
+  const firstChat = convA.createConversation(true);
+  convA.appendMessageToConversation(firstChat.id, 'user', userPrompt, 'text');
+  convA.appendMessageToConversation(firstChat.id, 'assistant', assistantReply, 'text');
 
-    // Switch to another conversation and back
-    const secondChat = convA.createConversation(true);
-    convA.appendMessageToConversation(secondChat.id, 'user', 'Second thread', 'text');
-    assert.equal(convA.activeConversationId.value, secondChat.id);
+  // Auto-generated sidebar title should stay cleanly single-line
+  const firstUpdated = convA.getConversationById(firstChat.id);
+  assert.ok(firstUpdated);
+  assert.equal(firstUpdated.title.includes('\n'), false);
 
-    convA.selectConversation(firstChat.id);
-    assert.equal(convA.activeMessages.value.length, 2);
-    assert.equal(convA.activeMessages.value[0].content, userPrompt);
-    assert.equal(convA.activeMessages.value[1].content, assistantReply);
+  // Switch to another conversation and back
+  const secondChat = convA.createConversation(true);
+  convA.appendMessageToConversation(secondChat.id, 'user', 'Second thread', 'text');
+  assert.equal(convA.activeConversationId.value, secondChat.id);
 
-    // Flush Vue watcher to persist to sessionStorage
-    await nextTick();
+  convA.selectConversation(firstChat.id);
+  assert.equal(convA.activeMessages.value.length, 2);
+  assert.equal(convA.activeMessages.value[0].content, userPrompt);
+  assert.equal(convA.activeMessages.value[1].content, assistantReply);
 
-    // Simulate full app reload by creating a fresh useConversations instance
-    const restored = useConversations({ persist: true });
-    assert.equal(restored.activeConversationId.value, firstChat.id);
-    assert.equal(restored.activeMessages.value.length, 2);
-    assert.equal(restored.activeMessages.value[0].content, userPrompt);
-    assert.equal(restored.activeMessages.value[1].content, assistantReply);
-  } finally {
-    if (originalWindow === undefined) {
-      delete (globalThis as { window?: unknown }).window;
-    } else {
-      (globalThis as { window?: unknown }).window = originalWindow;
-    }
-  }
+  // Flush pending local repository writes
+  await convA.flushPendingWrites();
+
+  // Simulate full app reload by creating a fresh useConversations instance against the same backend
+  const repoB = createConversationRepository({ backend });
+  const restored = useConversations({
+    persist: true,
+    repository: repoB,
+    debounceMs: 0,
+    autoInitialize: false,
+  });
+  await restored.initialize();
+
+  assert.equal(restored.activeConversationId.value, firstChat.id);
+  assert.equal(restored.activeMessages.value.length, 2);
+  assert.equal(restored.activeMessages.value[0].content, userPrompt);
+  assert.equal(restored.activeMessages.value[1].content, assistantReply);
 });
 
 test('Stage 3.1 & 4.3 — backend validation, context builder, and Companion Response Contract preserve multiline user & assistant content', async () => {

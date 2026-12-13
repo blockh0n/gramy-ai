@@ -13,6 +13,7 @@ export const ROUTE_NAMES = {
   settingsCharacter: 'sidebar-settings-character',
   settingsVoice: 'sidebar-settings-voice',
   settingsAssistant: 'sidebar-settings-assistant',
+  settingsCache: 'sidebar-settings-cache',
   profile: 'sidebar-profile',
   playground: 'sidebar-playground',
 } as const;
@@ -26,7 +27,8 @@ export type SettingsSurfaceKey =
   | 'appearance'
   | 'character'
   | 'voice'
-  | 'assistant';
+  | 'assistant'
+  | 'cache';
 
 export interface AppRouteMeta {
   layer: NavigationLayer;

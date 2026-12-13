@@ -10,9 +10,12 @@ interface Props {
   isOpen: boolean;
   activeConversation: ChatSession;
   characterName: string;
+  isLoading?: boolean;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  isLoading: false,
+});
 
 const emit = defineEmits<{
   (e: 'back'): void;
@@ -305,7 +308,18 @@ onUnmounted(() => {
     </header>
 
     <div ref="transcriptListRef" class="focused-conversation__body">
-      <div v-if="activeConversation.messages.length === 0" class="focused-conversation__empty">
+      <div
+        v-if="isLoading && activeConversation.messages.length === 0"
+        class="focused-conversation__empty"
+        role="status"
+        aria-live="polite"
+      >
+        <p class="focused-conversation__empty-text">
+          {{ t('conversations.loadingHistory') }}
+        </p>
+      </div>
+
+      <div v-else-if="activeConversation.messages.length === 0" class="focused-conversation__empty">
         <p class="focused-conversation__empty-text">
           {{ t('conversations.emptyThread', { name: characterName }) }}
         </p>

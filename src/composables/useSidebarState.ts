@@ -45,6 +45,7 @@ const SURFACE_ROUTE_MAP: Record<SettingsSurfaceKey, string> = {
   character: ROUTE_NAMES.settingsCharacter,
   voice: ROUTE_NAMES.settingsVoice,
   assistant: ROUTE_NAMES.settingsAssistant,
+  cache: ROUTE_NAMES.settingsCache,
 };
 
 /**
@@ -137,7 +138,7 @@ export function useSidebarState(options: UseSidebarStateOptions): SidebarNavigat
       return;
     }
     const nextActive = conversations.activeConversation.value;
-    if (nextActive && nextActive.messages.length > 0) {
+    if (nextActive && (nextActive.messageCount ?? nextActive.messages.length) > 0) {
       await router.replace({
         name: ROUTE_NAMES.conversation,
         params: { conversationId: nextActive.id },

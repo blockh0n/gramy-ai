@@ -23,14 +23,16 @@ const resolvedConversation = computed(() => {
 });
 
 watch(
-  routeConversationId,
-  (conversationId) => {
+  [routeConversationId, () => conversations.isInitialized.value, resolvedConversation],
+  ([conversationId, initialized, resolved]) => {
     if (!conversationId) {
       void router.replace({ name: ROUTE_NAMES.navigation });
       return;
     }
-    const found = conversations.getConversationById(conversationId);
-    if (!found) {
+    if (!initialized) {
+      return;
+    }
+    if (!resolved) {
       void router.replace({ name: ROUTE_NAMES.navigation });
       return;
     }
@@ -64,6 +66,7 @@ function handleDelete(conversationId: string): void {
     :is-open="layout.sidebarOpen.value"
     :active-conversation="resolvedConversation"
     :character-name="appSettings.displayName.value"
+    :is-loading="conversations.isLoadingActiveConversation.value"
     @back="handleBack"
     @close="handleClose"
     @rename-conversation="handleRename"

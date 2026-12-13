@@ -95,16 +95,20 @@ provideWorkspaceContext({
   sendMessage: handleSubmitMessage,
 });
 
-setConversationValidator((id) => Boolean(conversations.getConversationById(id)));
+setConversationValidator(
+  (id) => !conversations.isInitialized.value || Boolean(conversations.getConversationById(id)),
+);
 
 onMounted(() => {
   void sessionEntitlements.initialize();
-  void router.isReady().then(() => {
+  void Promise.all([conversations.initialize(), router.isReady()]).then(() => {
     const current = router.currentRoute.value;
     if (current.meta.requiresConversation) {
       const id = extractConversationIdParam(current);
       if (!id || !conversations.getConversationById(id)) {
         void router.replace({ name: ROUTE_NAMES.navigation });
+      } else {
+        conversations.selectConversation(id);
       }
     }
   });

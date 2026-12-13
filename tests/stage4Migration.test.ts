@@ -310,7 +310,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
   assert.equal(counts.conversationUnmounted, 0);
   assert.equal(counts.primaryMounted, 1);
 
-  // Enter Settings Hub and cycle through all 7 Surface routes
+  // Enter Settings Hub and cycle through all 8 Surface routes
   await router.push({ name: ROUTE_NAMES.settings });
   await nextTick();
   assert.equal(counts.conversationUnmounted, 1);
@@ -324,6 +324,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
     ROUTE_NAMES.settingsCharacter,
     ROUTE_NAMES.settingsVoice,
     ROUTE_NAMES.settingsAssistant,
+    ROUTE_NAMES.settingsCache,
     ROUTE_NAMES.settingsSubscription,
   ] as const;
 
@@ -341,6 +342,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
     'character',
     'voice',
     'assistant',
+    'cache',
     'subscription',
   ]);
   assert.deepEqual(counts.surfaceUnmounted, [
@@ -350,13 +352,14 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
     'character',
     'voice',
     'assistant',
+    'cache',
   ]);
 
   // Return to Settings Hub root: Surface unmounts, Hub stays mounted
   await router.push({ name: ROUTE_NAMES.settings });
   await nextTick();
   assert.equal(counts.settingsHubUnmounted, 0);
-  assert.equal(counts.surfaceUnmounted.length, 7);
+  assert.equal(counts.surfaceUnmounted.length, 8);
 
   // Navigate to Playground and back to Navigation
   await router.push({ name: ROUTE_NAMES.playground });

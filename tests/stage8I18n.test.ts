@@ -651,6 +651,7 @@ test('All localized Vue SFC components parse and compile cleanly', () => {
     'src/components/settings/SettingsVoiceSection.vue',
     'src/components/settings/SubscriptionPlans.vue',
     'src/components/settings/SettingsAssistantSection.vue',
+    'src/components/settings/SettingsCacheSection.vue',
     'src/components/ui/CharacterPlayground.vue',
   ];
 

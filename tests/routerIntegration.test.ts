@@ -36,11 +36,12 @@ test('Router configuration defines explicit names, layers, nested Surface routes
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsCharacter));
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsVoice));
   assert.ok(router.hasRoute(ROUTE_NAMES.settingsAssistant));
+  assert.ok(router.hasRoute(ROUTE_NAMES.settingsCache));
   assert.ok(router.hasRoute(ROUTE_NAMES.playground));
 
   // Verify nested Surface child routes live under /app/settings
   const settingsRecord = APP_ROUTES.find((r) => r.name === ROUTE_NAMES.settings);
-  assert.ok(settingsRecord?.children && settingsRecord.children.length === 7);
+  assert.ok(settingsRecord?.children && settingsRecord.children.length === 8);
   for (const child of settingsRecord.children) {
     assert.equal(child.meta?.layer, 'surface');
     assert.equal(child.meta?.parentRouteName, ROUTE_NAMES.settings);

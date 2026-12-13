@@ -7,7 +7,9 @@ import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import { getLocaleNativeName } from '@/i18n';
 import { ROUTE_NAMES } from '@/router/types';
 
-const { t, n } = useI18n();
+import { formatByteSize } from '@/services/storage/cacheManager';
+
+const { t, n, locale } = useI18n();
 const { layout, conversations, appSettings, intelligence, sessionEntitlements } =
   useWorkspaceContext();
 const sidebarState = useSidebarState({ conversations });
@@ -16,6 +18,19 @@ const activeProviderName = computed(() => {
   const catalog = intelligence.diagnostics.value.providerCatalog;
   const match = catalog.providers.find((p) => p.id === catalog.activeProvider);
   return match?.name ?? intelligence.diagnostics.value.activeProvider;
+});
+
+const cacheSummaryValue = computed(() => {
+  if (!conversations.isStorageAvailable.value) {
+    return t('common.unavailable');
+  }
+  const report = conversations.cacheUsageReport.value;
+  if (report) {
+    const loc = locale.value === 'ru' ? 'ru' : 'en';
+    return formatByteSize(report.totalManagedEstimatedBytes, loc);
+  }
+  const count = conversations.sortedSessions.value.length;
+  return t('conversations.conversationCount', { count }, count);
 });
 
 const surfaceItems = computed(() => [
@@ -53,6 +68,11 @@ const surfaceItems = computed(() => [
     routeName: ROUTE_NAMES.settingsAssistant,
     label: t('settings.categories.assistant'),
     value: activeProviderName.value,
+  },
+  {
+    routeName: ROUTE_NAMES.settingsCache,
+    label: t('settings.categories.cache'),
+    value: cacheSummaryValue.value,
   },
   {
     routeName: ROUTE_NAMES.settingsSubscription,

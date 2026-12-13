@@ -123,6 +123,18 @@ export const APP_ROUTES: RouteRecordRaw[] = [
           settingsSurfaceKey: 'assistant',
         },
       },
+      {
+        path: 'cache',
+        name: ROUTE_NAMES.settingsCache,
+        component: () => import('@/views/sidebar/SidebarSettingsSurfaceRouteView.vue'),
+        meta: {
+          layer: 'surface',
+          title: 'Cache',
+          showSidebarChrome: false,
+          parentRouteName: ROUTE_NAMES.settings,
+          settingsSurfaceKey: 'cache',
+        },
+      },
     ],
   },
   {

@@ -508,7 +508,10 @@ export function useCompanionIntelligence(
       activeUserMessageId = savedUserMessage?.id;
     }
 
-    const session = conversations.getConversationById(originConversationId);
+    let session = conversations.getConversationById(originConversationId);
+    if (session && session.messagesLoaded === false && conversations.ensureConversationLoaded) {
+      session = (await conversations.ensureConversationLoaded(originConversationId)) ?? session;
+    }
     if (!session) {
       return;
     }
@@ -629,6 +632,15 @@ export function useCompanionIntelligence(
         validated.message,
         params.channel,
       );
+
+      // Ensure completed assistant responses are accepted by the local repository promptly
+      if (savedMessage && conversations.persistConversationNow) {
+        try {
+          await conversations.persistConversationNow(originConversationId);
+        } catch {
+          // Persistence errors are tracked inside conversations.lastPersistenceError without dropping in-memory messages
+        }
+      }
 
       // Build and store isolated Context Monitoring snapshot for this completed request
       try {

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import SettingsAppearanceSection from '@/components/settings/SettingsAppearanceSection.vue';
 import SettingsAssistantSection from '@/components/settings/SettingsAssistantSection.vue';
+import SettingsCacheSection from '@/components/settings/SettingsCacheSection.vue';
 import SettingsCharacterSection from '@/components/settings/SettingsCharacterSection.vue';
 import SettingsGeneralSection from '@/components/settings/SettingsGeneralSection.vue';
 import SettingsLanguageSection from '@/components/settings/SettingsLanguageSection.vue';
@@ -12,6 +13,7 @@ import SubscriptionPlans from '@/components/settings/SubscriptionPlans.vue';
 import { useSidebarState } from '@/composables/useSidebarState';
 import { useWorkspaceContext } from '@/composables/useWorkspaceContext';
 import type { SettingsSurfaceKey } from '@/router/types';
+import type { CacheClearScope } from '@/services/storage/storageTypes';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -32,10 +34,16 @@ watch(
       void intelligence.refreshProviders();
     } else if (key === 'subscription') {
       void sessionEntitlements.refresh();
+    } else if (key === 'cache') {
+      void conversations.refreshCacheUsage(false);
     }
   },
   { immediate: true },
 );
+
+async function handleClearCache(scope: CacheClearScope): Promise<void> {
+  await conversations.clearCache(scope);
+}
 </script>
 
 <template>
@@ -126,6 +134,18 @@ watch(
         @select-backend-provider="intelligence.selectBackendProvider"
         @select-backend-model="intelligence.selectBackendModel"
         @refresh-providers="intelligence.refreshProviders"
+      />
+
+      <SettingsCacheSection
+        v-else-if="surfaceKey === 'cache'"
+        :report="conversations.cacheUsageReport.value"
+        :is-inspecting="conversations.isInspectingCache.value"
+        :is-clearing="conversations.isClearingCache.value"
+        :storage-available="conversations.isStorageAvailable.value"
+        :last-error="conversations.lastPersistenceError.value"
+        :clear-handler="handleClearCache"
+        @refresh-usage="conversations.refreshCacheUsage($event)"
+        @request-persistent-storage="conversations.requestPersistentStorage()"
       />
 
       <SubscriptionPlans

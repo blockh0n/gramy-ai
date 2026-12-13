@@ -40,6 +40,26 @@ const pendingUndoTitle = computed(() => {
   return title;
 });
 
+const persistenceWarningText = computed<string | null>(() => {
+  const err = conversations.lastPersistenceError.value;
+  if (!err) {
+    return null;
+  }
+  if (err.code === 'INDEXEDDB_UNAVAILABLE' || err.code === 'INITIALIZATION_FAILED') {
+    return t('settings.cache.warnings.storageUnavailable');
+  }
+  if (err.code === 'QUOTA_EXCEEDED') {
+    return t('settings.cache.warnings.quotaExceeded');
+  }
+  if (err.code === 'MIGRATION_FAILED') {
+    return t('settings.cache.warnings.migrationFailed');
+  }
+  if (err.code === 'CORRUPTED_RECORD' || err.code === 'SCHEMA_INCOMPATIBLE') {
+    return t('settings.cache.warnings.corruptedRecords');
+  }
+  return t('settings.cache.warnings.saveFailed');
+});
+
 const secondaryLayerRef = ref<HTMLElement | null>(null);
 
 const isSecondaryActive = computed(() => !sidebarState.isNavigationRoute.value);
@@ -118,6 +138,36 @@ onUnmounted(() => {
       <SidebarNavigationContent>
         <SidebarNavigationRouteView />
       </SidebarNavigationContent>
+
+      <!-- Non-intrusive notice only when local IndexedDB persistence is unavailable or encountered an error -->
+      <Transition name="undo-fade">
+        <div
+          v-if="persistenceWarningText"
+          class="sidebar-workspace__storage-warning"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="sidebar-workspace__storage-warning-text">
+            {{ persistenceWarningText }}
+          </span>
+          <button
+            v-if="conversations.lastPersistenceError.value?.retryable"
+            type="button"
+            class="sidebar-workspace__undo-action"
+            @click="conversations.retryPendingWrites()"
+          >
+            {{ t('common.retry') }}
+          </button>
+          <button
+            type="button"
+            class="sidebar-workspace__undo-dismiss"
+            :aria-label="t('common.dismiss')"
+            @click="conversations.dismissPersistenceError()"
+          >
+            ×
+          </button>
+        </div>
+      </Transition>
 
       <!-- Safe undo bar after deleting a conversation -->
       <Transition name="undo-fade">
@@ -207,6 +257,26 @@ onUnmounted(() => {
   min-height: 0;
   overflow: hidden;
   color: $color-text-primary;
+
+  &__storage-warning {
+    flex-shrink: 0;
+    margin: 0 10px 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(240, 179, 108, 0.34);
+    background-color: rgba(240, 179, 108, 0.08);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: $font-size-xs;
+  }
+
+  &__storage-warning-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+    color: $color-text-secondary;
+  }
 
   &__undo {
     flex-shrink: 0;

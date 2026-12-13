@@ -13,6 +13,9 @@ export interface ChatSession {
   updatedAt: number;
   messages: ChatMessage[];
   isTitleManuallyEdited?: boolean;
+  lastMessageAt?: number | null;
+  messageCount?: number;
+  messagesLoaded?: boolean;
 }
 
 export type ConversationEventKind =
@@ -21,7 +24,8 @@ export type ConversationEventKind =
   | 'message-added'
   | 'renamed'
   | 'deleted'
-  | 'restored';
+  | 'restored'
+  | 'cleared';
 
 export interface ConversationWorkspaceEvent {
   id: number;

@@ -94,6 +94,7 @@ export const en = {
     newConversation: 'New conversation',
     emptyList: 'No conversations yet',
     emptyThread: 'Start chatting with {name} below.',
+    loadingHistory: 'Loading conversation history…',
     renameConversation: 'Rename conversation',
     optionsFor: 'Options for {title}',
     conversationOptions: 'Conversation options',
@@ -189,6 +190,7 @@ export const en = {
       character: 'Character',
       voice: 'Voice',
       assistant: 'AI Assistant',
+      cache: 'Cache',
     },
     general: {
       characterName: 'Character name',
@@ -454,6 +456,89 @@ export const en = {
       webSearchDesc: 'Demo toggle indicating future live web search capability.',
       toggleWebSearchAria: 'Toggle web search demo',
       summary: '{style} · {length}',
+    },
+    cache: {
+      ariaLabel: 'Local cache and storage settings',
+      overviewTitle: 'Local storage overview',
+      overviewDesc: 'Conversations are saved locally on this device using IndexedDB.',
+      recalculate: 'Recalculate',
+      managedUsageLabel: 'Gramy AI local storage',
+      estimateBadge: 'Estimate',
+      browserQuotaLabel: 'Browser origin storage',
+      browserQuotaUnavailable: 'Unavailable in this browser',
+      browserPercentLabel: 'Estimated browser quota used',
+      persistenceLabel: 'Browser persistence',
+      persistenceState: {
+        persisted: 'Persistent',
+        bestEffort: 'Best-effort (may be cleared by browser)',
+      },
+      requestPersistentStorage: 'Request persistent storage',
+      lastInspectedLabel: 'Last inspected',
+      browserStorageNote:
+        'Browser storage is not guaranteed to be permanent and may be cleared automatically under storage pressure or through browser settings.',
+      categoriesTitle: 'Storage categories',
+      categoriesEstimateNote:
+        'Category sizes are UTF-8 serialized estimates and may differ from browser-reported total origin usage.',
+      approxSize: '~{size}',
+      categories: {
+        conversations: {
+          title: 'Conversations',
+          desc: 'Locally stored conversation transcripts and history index.',
+        },
+        applicationCache: {
+          title: 'Application cache',
+          desc: 'Managed local cache metadata and temporary storage records.',
+          entries: '0 entries | 1 entry | {count} entries',
+        },
+      },
+      corruptedCountNote:
+        '1 stored conversation record could not be read and was preserved untouched. | {count} stored conversation records could not be read and were preserved untouched.',
+      clearTitle: 'Clear local cache',
+      clearDesc: 'Remove Gramy AI managed local data stored in this browser.',
+      clearing: 'Clearing…',
+      confirmClearBtn: 'Confirm clear',
+      actions: {
+        clearConversations: 'Clear conversation cache',
+        clearConversationsHint: 'Removes all locally stored conversations from this device.',
+        clearAppCache: 'Clear application cache',
+        clearAppCacheHint: 'Clears temporary cache metadata without deleting conversations.',
+        clearAll: 'Clear all managed cache',
+        clearAllHint: 'Removes both stored conversations and local application cache metadata.',
+      },
+      confirm: {
+        conversationsTitle: 'Clear all local conversations?',
+        conversationsDesc:
+          'All locally stored conversations and messages will be permanently removed from this device. Your settings, language, theme, and subscription state will remain unchanged.',
+        appCacheTitle: 'Clear application cache metadata?',
+        appCacheDesc:
+          'Temporary storage metadata will be cleared. Your conversations, preferences, and subscription state will not be removed.',
+        allTitle: 'Clear all Gramy AI managed cache?',
+        allDesc:
+          'Locally stored conversations and managed cache metadata will be removed from this device. User profile, preferences, language, theme, and subscription state will be preserved.',
+      },
+      feedback: {
+        conversationsCleared: 'Local conversation history has been cleared from this device.',
+        appCacheCleared: 'Managed application cache metadata has been cleared.',
+        allCleared: 'All Gramy AI managed local cache has been cleared.',
+        clearFailed: 'Unable to clear local cache. Please try again.',
+      },
+      protectedDataNote:
+        'Protected: user profile, application preferences, language, theme, and subscription state are never deleted by cache clearing.',
+      unavailableTitle: 'Local storage unavailable',
+      unavailableDesc:
+        'IndexedDB is unavailable or could not be opened in this browser context. Conversations remain available during this visit but may not survive a reload.',
+      warnings: {
+        storageUnavailable:
+          'Local storage is unavailable. Conversation history may not survive a reload.',
+        quotaExceeded:
+          'Browser storage quota exceeded. Free space in Settings → Cache to keep saving history.',
+        migrationFailed:
+          'Could not import previous session chats into local storage. Original session data was preserved.',
+        corruptedRecords:
+          'Some stored conversations could not be read and were safely skipped.',
+        saveFailed:
+          'Recent conversation changes could not be saved locally yet.',
+      },
     },
   },
 
