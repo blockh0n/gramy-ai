@@ -1,7 +1,7 @@
 /**
  * Shared Structured AI Response Contract & Runtime Validator
  *
- * Single source of truth used by BOTH backend (GeminiServerProvider) and frontend
+ * Single source of truth used by BOTH backend (server AI providers) and frontend
  * (Companion Intelligence responseParser). Zero Vue, DOM, or Node-only imports.
  */
 

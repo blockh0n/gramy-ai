@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { ThinkingLevel } from '@google/genai';
 import express from 'express';
 import {
   findCatalogModelById,
@@ -21,14 +20,13 @@ import { CompanionAIService } from '../server/aiService.ts';
 import { loadServerConfig, type ServerConfig } from '../server/config.ts';
 import { apiErrorMiddleware, BackendApiError } from '../server/errors.ts';
 import {
+  CloudflareAIProvider,
+  resolveEffectiveCloudflareThinkingLevel,
+} from '../server/providers/cloudflareProvider.ts';
+import {
   CloudflareWorkersAIProvider,
   classifyWorkersAiHttpError,
 } from '../server/providers/cloudflareWorkersAiProvider.ts';
-import {
-  GeminiServerProvider,
-  resolveEffectiveGoogleModelThinkingLevel,
-  type GeminiModelsClient,
-} from '../server/providers/geminiProvider.ts';
 import { ProviderRegistry } from '../server/providers/providerRegistry.ts';
 import { createCompanionRouter } from '../server/routes/companionRoutes.ts';
 
@@ -63,7 +61,6 @@ function createWorkersConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): Server
   return loadServerConfig({
     NODE_ENV: 'development',
     AI_PROVIDER: 'cloudflare-workers-ai',
-    GEMINI_API_KEY: 'secret-gemini-key',
     CLOUDFLARE_ACCOUNT_ID: 'cf-workers-acct-999',
     CLOUDFLARE_API_TOKEN: 'secret-workers-token-do-not-leak',
     CLOUDFLARE_GATEWAY_ID: '',
@@ -94,78 +91,94 @@ async function startTestServer(
   };
 }
 
-test('Google AI Studio expanded catalog models validate thinking config and isolate per-model requirements', async () => {
-  const googleModels = getCatalogModelsForProvider('gemini');
-  assert.equal(googleModels.length, 5);
-  assert.ok(findCatalogModelById('google-gemini-3-1-flash-lite'));
-  assert.ok(findCatalogModelById('google-gemini-3-5-flash-lite'));
-  assert.ok(findCatalogModelById('google-gemma-4-31b-it'));
+test('Cloudflare AI Gateway expanded Google catalog validates per-model thinking config and preserves exact google/... identifiers', async () => {
+  const cfGoogleModels = getCatalogModelsForProvider('cloudflare');
+  assert.equal(cfGoogleModels.length, 5);
+  assert.ok(findCatalogModelById('cloudflare-gemini-3-1-flash-lite'));
+  assert.ok(findCatalogModelById('cloudflare-gemini-3-5-flash-lite'));
+  assert.ok(findCatalogModelById('cloudflare-gemini-3-8-flash'));
+  assert.ok(findCatalogModelById('cloudflare-gemma-4-26b-a4b-it'));
+  assert.ok(findCatalogModelById('cloudflare-gemma-4-31b-it'));
 
-  // Thinking level resolution prevents unsupported MINIMAL on gemini-3.8-flash and rejects LOW on gemma-4-31b-it
-  assert.equal(resolveEffectiveGoogleModelThinkingLevel('gemini-3.8-flash', 'MINIMAL'), 'LOW');
-  assert.equal(resolveEffectiveGoogleModelThinkingLevel('gemini-3.1-flash-lite', 'MINIMAL'), 'MINIMAL');
-  assert.equal(resolveEffectiveGoogleModelThinkingLevel('gemini-3.5-flash-lite', 'LOW'), 'LOW');
-  assert.equal(resolveEffectiveGoogleModelThinkingLevel('gemma-4-31b-it', 'LOW'), 'MINIMAL');
+  // Thinking level resolution isolates per-model capabilities
+  assert.equal(resolveEffectiveCloudflareThinkingLevel('google/gemini-3.8-flash', 'MINIMAL'), null);
+  assert.equal(
+    resolveEffectiveCloudflareThinkingLevel('google/gemini-3.1-flash-lite', 'MINIMAL'),
+    'MINIMAL',
+  );
+  assert.equal(
+    resolveEffectiveCloudflareThinkingLevel('google/gemini-3.5-flash-lite', 'LOW'),
+    'LOW',
+  );
+  assert.equal(
+    resolveEffectiveCloudflareThinkingLevel('google/gemma-4-31b-it', 'LOW'),
+    'MINIMAL',
+  );
 
-  // Config rejects LOW thinking level when gemma-4-31b-it is explicitly configured
+  // Config rejects LOW thinking level when google/gemma-4-31b-it is explicitly configured
   const invalidGemma31bCfg = loadServerConfig({
-    GEMINI_API_KEY: 'test-key',
-    GEMINI_MODEL: 'gemma-4-31b-it',
-    GEMINI_THINKING_LEVEL: 'LOW',
+    CLOUDFLARE_ACCOUNT_ID: 'cf-acct-1',
+    CLOUDFLARE_GATEWAY_ID: 'cf-gw-1',
+    CLOUDFLARE_API_TOKEN: 'cf-token-1',
+    CLOUDFLARE_MODEL: 'google/gemma-4-31b-it',
+    CLOUDFLARE_THINKING_LEVEL: 'LOW',
   });
-  assert.match(invalidGemma31bCfg.modelConfigError ?? '', /not supported by gemma-4-31b-it/i);
+  assert.match(invalidGemma31bCfg.cloudflareConfigError ?? '', /not supported/i);
 
-  // Runtime calls across Gemini 3.1 Flash-Lite, Gemini 3.5 Flash-Lite, and Gemma 4 31B IT
-  const calls: Array<{ model: string; thinkingLevel: unknown; systemInstruction: string }> = [];
-  const mockClient: GeminiModelsClient = {
-    models: {
-      generateContent: async (params) => {
-        const thinkingCfg = params.config?.thinkingConfig as { thinkingLevel?: unknown } | undefined;
-        calls.push({
-          model: params.model,
-          thinkingLevel: thinkingCfg?.thinkingLevel,
-          systemInstruction: String(params.config?.systemInstruction ?? ''),
-        });
-        return {
-          text: JSON.stringify({
-            message: `Verified response from ${params.model}`,
-            emotionalIntent: { emotion: 'happy', intensity: 0.6 },
-            conversationalIntent: { type: 'answering' },
-          }),
-          usageMetadata: {
-            promptTokenCount: 42,
-            candidatesTokenCount: 18,
-            thoughtsTokenCount: params.model === 'gemini-3.1-flash-lite' ? 12 : 0,
-            totalTokenCount: params.model === 'gemini-3.1-flash-lite' ? 72 : 60,
-          },
-        };
-      },
-    },
-  };
-
+  // Runtime calls across Gemini 3.1 Flash-Lite, Gemini 3.5 Flash-Lite, and Gemma 4 31B IT via Gateway
+  const calls: Array<{ model: string; reasoningEffort: unknown }> = [];
   const cfg = loadServerConfig({
-    GEMINI_API_KEY: 'test-key',
-    GEMINI_MODEL: 'gemini-3.1-flash-lite',
-    GEMINI_THINKING_LEVEL: 'LOW',
+    CLOUDFLARE_ACCOUNT_ID: 'cf-acct-1',
+    CLOUDFLARE_GATEWAY_ID: 'cf-gw-1',
+    CLOUDFLARE_API_TOKEN: 'cf-token-1',
+    CLOUDFLARE_MODEL: 'google/gemini-3.1-flash-lite',
+    CLOUDFLARE_THINKING_LEVEL: 'LOW',
   });
-  const provider = new GeminiServerProvider(cfg, mockClient);
+  const provider = new CloudflareAIProvider(cfg, async (_url, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({ model: String(body.model), reasoningEffort: body.reasoning_effort });
+    return new Response(
+      JSON.stringify({
+        model: String(body.model),
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                message: `Verified response from ${String(body.model)}`,
+                emotionalIntent: { emotion: 'happy', intensity: 0.6 },
+                conversationalIntent: { type: 'answering' },
+              }),
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 42,
+          completion_tokens: 18,
+          total_tokens: 60,
+          completion_tokens_details: {
+            reasoning_tokens: body.model === 'google/gemini-3.1-flash-lite' ? 12 : 0,
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  });
 
   const lite31 = await provider.generateResponse(createValidPayload());
-  assert.equal(lite31.model, 'gemini-3.1-flash-lite');
+  assert.equal(lite31.model, 'google/gemini-3.1-flash-lite');
   assert.equal(lite31.usage?.thinkingLevel, 'LOW');
   assert.equal(lite31.usage?.thinkingTokens, 12);
 
-  provider.setModel('gemini-3.5-flash-lite');
+  provider.setModel('google/gemini-3.5-flash-lite');
   const lite35 = await provider.generateResponse(createValidPayload());
-  assert.equal(lite35.model, 'gemini-3.5-flash-lite');
+  assert.equal(lite35.model, 'google/gemini-3.5-flash-lite');
   assert.equal(lite35.usage?.thinkingLevel, 'LOW');
 
-  provider.setModel('gemma-4-31b-it');
+  provider.setModel('google/gemma-4-31b-it');
   const gemma31 = await provider.generateResponse(createValidPayload());
-  assert.equal(gemma31.model, 'gemma-4-31b-it');
+  assert.equal(gemma31.model, 'google/gemma-4-31b-it');
   assert.equal(gemma31.usage?.thinkingLevel, 'MINIMAL');
-  assert.equal(calls[2]?.thinkingLevel, ThinkingLevel.MINIMAL);
-  assert.match(calls[2]?.systemInstruction ?? '', /Output format requirement:/i);
+  assert.equal(calls[2]?.reasoningEffort, 'minimal');
 });
 
 test('Cloudflare Workers AI readiness is completely independent from AI Gateway ID and Unified Billing', () => {
@@ -325,11 +338,10 @@ test('CloudflareWorkersAIProvider normalizes quota exhaustion, billing, auth, ma
   );
 });
 
-test('End-to-end provider/model switching across Gemini, Cloudflare AI Gateway, Cloudflare Workers AI, and Mock', async () => {
+test('End-to-end provider/model switching across Cloudflare AI Gateway, Cloudflare Workers AI, and Mock', async () => {
   const config = loadServerConfig({
     NODE_ENV: 'development',
-    AI_PROVIDER: 'gemini',
-    GEMINI_API_KEY: 'secret-gemini-key',
+    AI_PROVIDER: 'cloudflare',
     CLOUDFLARE_ACCOUNT_ID: 'cf-acct-end2end',
     CLOUDFLARE_API_TOKEN: 'secret-cf-token',
     CLOUDFLARE_GATEWAY_ID: 'cf-gw-end2end',
@@ -343,7 +355,6 @@ test('End-to-end provider/model switching across Gemini, Cloudflare AI Gateway, 
     assert.deepEqual(
       providersRes.providers.map((p) => ({ id: p.id, name: p.name })),
       [
-        { id: 'gemini', name: 'Google AI Studio' },
         { id: 'cloudflare', name: 'Cloudflare AI Gateway' },
         { id: 'cloudflare-workers-ai', name: 'Cloudflare Workers AI' },
         { id: 'mock', name: 'Mock Provider' },
@@ -377,11 +388,11 @@ test('End-to-end provider/model switching across Gemini, Cloudflare AI Gateway, 
     assert.equal(toWorkersGemma.model, '@cf/google/gemma-4-26b-a4b-it');
     assert.equal(toWorkersGemma.modelDisplayName, 'Gemma 4 26B A4B Instruct');
 
-    // Reject Workers AI model on Gemini -> preserves active provider & model
+    // Reject Workers AI model on Cloudflare AI Gateway -> preserves active provider & model
     const invalidCrossRes = await fetch(`${baseUrl}/api/providers/model`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
-      body: JSON.stringify({ provider: 'gemini', modelId: 'workers-ai-glm-4-7-flash' }),
+      body: JSON.stringify({ provider: 'cloudflare', modelId: 'workers-ai-glm-4-7-flash' }),
     });
     assert.equal(invalidCrossRes.status, 400);
     const crossErr = (await invalidCrossRes.json()) as CompanionApiErrorResponse;

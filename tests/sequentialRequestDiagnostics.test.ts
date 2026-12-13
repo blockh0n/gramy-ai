@@ -170,8 +170,8 @@ test('1. HTML startup page (HTTP 200 text/html) and HTTP 503 HTML are detected b
       res.status(200).json({
         requestId: body.requestId,
         conversationId: body.conversationId,
-        provider: 'gemini',
-        model: 'gemini-3.8-flash',
+        provider: 'cloudflare',
+        model: 'google/gemini-3.8-flash',
         response: { message: 'Turn 1 JSON succeeded.' },
       });
       return;
@@ -301,16 +301,16 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
   let delayNextMs = 0;
 
   const controllableProvider: ServerAIProvider = {
-    id: 'gemini',
+    id: 'cloudflare',
     mode: 'real',
     getStatus: () => ({
-      id: 'gemini',
+      id: 'cloudflare',
       mode: 'real',
-      model: 'gemini-3.8-flash',
-      thinkingLevel: 'LOW',
+      model: 'google/gemini-3.8-flash',
+      thinkingLevel: null,
       configured: true,
       configurationStatus: 'ready',
-      configurationNote: 'Test controllable Gemini provider',
+      configurationNote: 'Test controllable Cloudflare AI Gateway provider',
     }),
     async generateResponse(
       request: CompanionApiRequestPayload,
@@ -346,16 +346,16 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
       }
 
       return {
-        model: 'gemini-3.8-flash',
+        model: 'google/gemini-3.8-flash',
         response: {
           message: `Reply(${request.conversationId}#${request.messages.length}): ${request.userMessage}`,
         },
         validationStatus: 'valid',
         validationNotes: [],
         usage: {
-          provider: 'gemini',
-          model: 'gemini-3.8-flash',
-          thinkingLevel: 'LOW',
+          provider: 'cloudflare',
+          model: 'google/gemini-3.8-flash',
+          thinkingLevel: null,
           inputTokens: 40 + request.messages.length * 10,
           outputTokens: 20,
           thinkingTokens: null,
@@ -367,13 +367,36 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
     },
   };
 
-  const config = loadServerConfig({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-secret-key-999' });
+  const config = loadServerConfig({
+    AI_PROVIDER: 'cloudflare',
+    CLOUDFLARE_ACCOUNT_ID: 'cf-acct-seq',
+    CLOUDFLARE_GATEWAY_ID: 'cf-gw-seq',
+    CLOUDFLARE_API_TOKEN: 'test-secret-key-999',
+  });
   const registry = new ProviderRegistry(config);
   (registry as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
-    'gemini',
+    'cloudflare',
     Object.assign(controllableProvider, {
-      getModel: () => 'gemini-3.8-flash',
+      getModel: () => 'google/gemini-3.8-flash',
       setModel: () => {},
+      getDiagnostics: () => ({
+        configuredModel: 'google/gemini-3.8-flash',
+        configuredModelId: 'cloudflare-gemini-3-8-flash',
+        configuredThinkingLevel: null,
+        gatewayReadiness: {
+          configured: true,
+          status: 'ready',
+          note: 'Stub ready',
+          readinessScope: 'local-config',
+        },
+        lastRequest: null,
+        minimalProbe: null,
+        parameterCompatibility: {
+          temperature: { parameter: 'temperature', tested: false, supported: null, httpStatus: null, cloudflareErrorCode: null, category: null, sanitizedMessage: null, durationMs: null, testedAt: null },
+          max_tokens: { parameter: 'max_tokens', tested: false, supported: null, httpStatus: null, cloudflareErrorCode: null, category: null, sanitizedMessage: null, durationMs: null, testedAt: null },
+          response_format: { parameter: 'response_format', tested: false, supported: null, httpStatus: null, cloudflareErrorCode: null, category: null, sanitizedMessage: null, durationMs: null, testedAt: null },
+        },
+      }),
     }),
   );
   const aiService = new CompanionAIService(registry, 5_000);
@@ -414,8 +437,8 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
       const diag = intelligence.diagnostics.value.lastRequestDiagnostics;
       assert.ok(diag);
       assert.equal(diag.conversationId, conv1.id);
-      assert.equal(diag.provider, 'gemini');
-      assert.equal(diag.model, 'gemini-3.8-flash');
+      assert.equal(diag.provider, 'cloudflare');
+      assert.equal(diag.model, 'google/gemini-3.8-flash');
       assert.equal(diag.httpStatus, 200);
       assert.equal(diag.errorCode, null);
       assert.equal(diag.cancellationReason, null);
@@ -455,16 +478,16 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
     assert.equal(convAAfter?.messages.length, 5);
     assert.match(convAAfter?.messages[4].content ?? '', /Follow-up after failure/);
 
-    // Scenario 7: Switch provider to mock and send another message, then back to gemini
+    // Scenario 7: Switch provider to mock and send another message, then back to cloudflare
     await intelligence.selectBackendProvider('mock');
     await intelligence.sendMessage('Message after provider switch', { conversationId: convB.id });
     assert.equal(intelligence.status.value, 'completed');
     assert.equal(intelligence.diagnostics.value.lastRequestDiagnostics?.provider, 'mock');
 
-    await intelligence.selectBackendProvider('gemini', 'google-gemini-3-8-flash');
-    await intelligence.sendMessage('Back on Gemini', { conversationId: convB.id });
+    await intelligence.selectBackendProvider('cloudflare', 'cloudflare-gemini-3-8-flash');
+    await intelligence.sendMessage('Back on Cloudflare AI Gateway', { conversationId: convB.id });
     assert.equal(intelligence.status.value, 'completed');
-    assert.equal(intelligence.diagnostics.value.lastRequestDiagnostics?.provider, 'gemini');
+    assert.equal(intelligence.diagnostics.value.lastRequestDiagnostics?.provider, 'cloudflare');
 
     // Scenario 8: Abort a request mid-flight and immediately send another message
     conversations.selectConversation(convB.id);
@@ -492,19 +515,23 @@ test('3. All 8 sequential, multi-conversation, failure-recovery, provider-switch
 });
 
 test('4. Timeout coordination ensures frontend min timeout exceeds backend timeout and attributes backend vs frontend timeouts accurately', async () => {
-  const defaultConfig = loadServerConfig({ GEMINI_API_KEY: 'key-for-timeout-check' });
+  const defaultConfig = loadServerConfig({
+    CLOUDFLARE_ACCOUNT_ID: 'cf-acct-timeout',
+    CLOUDFLARE_GATEWAY_ID: 'cf-gw-timeout',
+    CLOUDFLARE_API_TOKEN: 'key-for-timeout-check',
+  });
   assert.ok(
     DEFAULT_FRONTEND_MIN_TIMEOUT_MS > defaultConfig.requestTimeoutMs,
     `Expected frontend min timeout (${DEFAULT_FRONTEND_MIN_TIMEOUT_MS}ms) to exceed backend timeout (${defaultConfig.requestTimeoutMs}ms) to avoid exact-tie races`,
   );
 
   const slowProvider: ServerAIProvider = {
-    id: 'gemini',
+    id: 'cloudflare',
     mode: 'real',
     getStatus: () => ({
-      id: 'gemini',
+      id: 'cloudflare',
       mode: 'real',
-      model: 'gemini-3.8-flash',
+      model: 'google/gemini-3.8-flash',
       configured: true,
       configurationStatus: 'ready',
       configurationNote: 'Slow provider for timeout tests',
@@ -523,14 +550,14 @@ test('4. Timeout coordination ensures frontend min timeout exceeds backend timeo
           { once: true },
         );
       });
-      return { model: 'gemini-3.8-flash', response: { message: 'too late' } };
+      return { model: 'google/gemini-3.8-flash', response: { message: 'too late' } };
     },
   };
 
   // Case A: Backend timeout (60ms) fires before frontend timeout (300ms) -> backend-timeout attribution
   const registryA = new ProviderRegistry(defaultConfig);
   (registryA as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
-    'gemini',
+    'cloudflare',
     slowProvider,
   );
   const serviceA = new CompanionAIService(registryA, 60);
@@ -565,7 +592,7 @@ test('4. Timeout coordination ensures frontend min timeout exceeds backend timeo
   // Case B: Frontend timeout (50ms) fires before backend timeout (500ms) -> frontend-timeout attribution
   const registryB = new ProviderRegistry(defaultConfig);
   (registryB as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
-    'gemini',
+    'cloudflare',
     slowProvider,
   );
   const serviceB = new CompanionAIService(registryB, 500);
@@ -627,7 +654,7 @@ test('4. Timeout coordination ensures frontend min timeout exceeds backend timeo
               totalConversationMessages: 1,
               windowLimit: 10,
             },
-            model: 'gemini-3.8-flash',
+            model: 'google/gemini-3.8-flash',
             generationConfig: {
               maxHistoryMessages: 10,
               temperature: 0.7,
@@ -649,12 +676,12 @@ test('4. Timeout coordination ensures frontend min timeout exceeds backend timeo
 
 test('5. Proxy-safe error transport avoids reverse-proxy 502/503/504 HTML interception while preserving standard status codes for direct callers', async () => {
   const unavailableProvider: ServerAIProvider = {
-    id: 'gemini',
+    id: 'cloudflare',
     mode: 'real',
     getStatus: () => ({
-      id: 'gemini',
+      id: 'cloudflare',
       mode: 'real',
-      model: 'gemma-4-26b-a4b-it',
+      model: 'google/gemma-4-26b-a4b-it',
       configured: true,
       configurationStatus: 'ready',
       configurationNote: 'Test unavailable provider',
@@ -662,17 +689,21 @@ test('5. Proxy-safe error transport avoids reverse-proxy 502/503/504 HTML interc
     async generateResponse() {
       throw new BackendApiError(
         'PROVIDER_UNAVAILABLE',
-        'AI provider (gemma-4-26b-a4b-it) is temporarily unavailable due to high demand. Please retry shortly.',
+        'AI provider (google/gemma-4-26b-a4b-it) is temporarily unavailable due to high demand. Please retry shortly.',
         503,
         true,
       );
     },
   };
 
-  const config = loadServerConfig({ GEMINI_API_KEY: 'test-key' });
+  const config = loadServerConfig({
+    CLOUDFLARE_ACCOUNT_ID: 'cf-acct-proxy',
+    CLOUDFLARE_GATEWAY_ID: 'cf-gw-proxy',
+    CLOUDFLARE_API_TOKEN: 'test-key',
+  });
   const registry = new ProviderRegistry(config);
   (registry as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
-    'gemini',
+    'cloudflare',
     unavailableProvider,
   );
   const service = new CompanionAIService(registry, 5_000);

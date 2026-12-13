@@ -272,7 +272,7 @@ export function validateCompanionRequest(body: unknown): CompanionApiRequestPayl
 
 /**
  * Validates POST /api/providers/active payloads.
- * Strictly allows { provider: 'gemini' | 'cloudflare' | 'mock', modelId?: string } with no extra fields.
+ * Strictly allows { provider: 'cloudflare' | 'cloudflare-workers-ai' | 'mock', modelId?: string } with no extra fields.
  */
 export function validateSetActiveProviderRequest(body: unknown): {
   provider: BackendProviderId;

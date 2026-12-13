@@ -14,11 +14,10 @@ import {
   type SetActiveModelResponse,
   type SetActiveProviderResponse,
 } from '../../shared/companionApi.ts';
-import { loadServerConfig, type AllowedGeminiModel, type ServerConfig } from '../config.ts';
+import { loadServerConfig, type ServerConfig } from '../config.ts';
 import { BackendApiError } from '../errors.ts';
 import { CloudflareAIProvider } from './cloudflareProvider.ts';
 import { CloudflareWorkersAIProvider } from './cloudflareWorkersAiProvider.ts';
-import { GeminiServerProvider } from './geminiProvider.ts';
 import { ServerMockProvider } from './serverMockProvider.ts';
 import type { ServerAIProvider, ServerProviderStatus } from './types.ts';
 
@@ -30,20 +29,14 @@ interface ProviderStaticMetadata {
 }
 
 const PROVIDER_METADATA: Record<BackendProviderId, ProviderStaticMetadata> = {
-  gemini: {
-    name: 'Google AI Studio',
-    description: 'Direct access to Gemini and Gemma models through Google AI Studio.',
-    apiLabel: 'Google Gemini API',
-  },
   cloudflare: {
     name: 'Cloudflare AI Gateway',
-    description: 'Models routed through Cloudflare AI Gateway.',
+    description: 'Unified AI access through Cloudflare AI Gateway.',
     apiLabel: 'Cloudflare AI Gateway REST API',
   },
   'cloudflare-workers-ai': {
     name: 'Cloudflare Workers AI',
-    description:
-      'Direct Workers AI model execution using Cloudflare account credentials (no AI Gateway required).',
+    description: 'Direct access to models hosted on Cloudflare Workers AI.',
     apiLabel: 'Cloudflare Workers AI REST API',
   },
   mock: {
@@ -65,7 +58,7 @@ function isSupportedProviderId(value: unknown): value is BackendProviderId {
  * Lightweight server-side provider and model registry.
  *
  * - Initializes all provider instances once from server environment configuration.
- * - Starts with AI_PROVIDER / GEMINI_MODEL / CLOUDFLARE_MODEL / CLOUDFLARE_WORKERS_AI_MODEL defaults.
+ * - Starts with AI_PROVIDER / CLOUDFLARE_MODEL / CLOUDFLARE_WORKERS_AI_MODEL defaults.
  * - Supports safe in-memory runtime switching between ready providers and their
  *   catalog-validated models without disrupting in-flight requests.
  * - Runtime selection is process-local and resets to startup defaults on server restart.
@@ -81,7 +74,6 @@ export class ProviderRegistry {
     this.config = config;
     this.startupProviderId = config.aiProvider;
     this.activeProviderId = config.aiProvider;
-    this.providers.set('gemini', new GeminiServerProvider(config));
     this.providers.set('cloudflare', new CloudflareAIProvider(config));
     this.providers.set('cloudflare-workers-ai', new CloudflareWorkersAIProvider(config));
     this.providers.set('mock', new ServerMockProvider());
@@ -103,7 +95,7 @@ export class ProviderRegistry {
   }
 
   getActiveProvider(): ServerAIProvider {
-    return this.providers.get(this.activeProviderId) ?? this.providers.get('gemini')!;
+    return this.providers.get(this.activeProviderId) ?? this.providers.get('cloudflare')!;
   }
 
   getActiveProviderStatus(): ServerProviderStatus {
@@ -112,10 +104,6 @@ export class ProviderRegistry {
 
   getActiveProviderDescriptor(): ProviderDescriptor {
     return this.buildProviderDescriptor(this.activeProviderId);
-  }
-
-  getGeminiProvider(): GeminiServerProvider {
-    return this.providers.get('gemini') as GeminiServerProvider;
   }
 
   getCloudflareProvider(): CloudflareAIProvider {
@@ -187,10 +175,6 @@ export class ProviderRegistry {
   }
 
   private applyProviderModel(providerId: BackendProviderId, entry: AIModelCatalogEntry): void {
-    if (providerId === 'gemini') {
-      this.getGeminiProvider().setModel(entry.apiModelId as AllowedGeminiModel);
-      return;
-    }
     if (providerId === 'cloudflare') {
       this.getCloudflareProvider().setModel(entry.apiModelId);
       return;
@@ -318,11 +302,9 @@ export class ProviderRegistry {
     const model =
       meta.displayModelOverride ??
       status.model ??
-      (id === 'gemini'
-        ? this.config.geminiModel
-        : id === 'cloudflare-workers-ai'
-          ? this.config.cloudflareWorkersAiModel
-          : this.config.cloudflareModel);
+      (id === 'cloudflare-workers-ai'
+        ? this.config.cloudflareWorkersAiModel
+        : this.config.cloudflareModel);
 
     const matchedCatalogModel = id === 'mock' ? null : findCatalogModelByApiId(id, model);
     const activeModelId = matchedCatalogModel?.id ?? null;

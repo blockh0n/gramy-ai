@@ -29,13 +29,14 @@ export const PROXY_SAFE_ERRORS_HEADER = 'X-Gramy-Proxy-Safe-Errors' as const;
 export const UPSTREAM_STATUS_HEADER = 'X-Gramy-Upstream-Status' as const;
 
 export const SUPPORTED_BACKEND_PROVIDERS = [
-  'gemini',
   'cloudflare',
   'cloudflare-workers-ai',
   'mock',
 ] as const;
 
 export type BackendProviderId = (typeof SUPPORTED_BACKEND_PROVIDERS)[number];
+
+export const DEFAULT_BACKEND_PROVIDER: BackendProviderId = 'cloudflare';
 
 export type BackendConfigurationStatus = 'ready' | 'unconfigured' | 'error';
 

@@ -93,135 +93,6 @@ const GEMMA_4_THINKING_SPEC = {
 >;
 
 export const AI_MODEL_CATALOG: readonly AIModelCatalogEntry[] = [
-  // --- Google AI Studio ---
-  {
-    id: 'google-gemini-3-8-flash',
-    providerId: 'gemini',
-    displayName: 'Gemini 3.8 Flash',
-    apiModelId: 'gemini-3.8-flash',
-    description: 'General-purpose fast Gemini model.',
-    quota: {
-      freeTierNote:
-        'Informational only: Free-tier availability and quotas depend on your Google AI Studio project billing tier.',
-      isInformationalOnly: true,
-    },
-    capabilities: {
-      supportsSystemInstruction: true,
-      supportsStructuredJsonSchema: true,
-      supportsJsonObjectMode: true,
-      thinkingStrategy: 'gemini-configured',
-      supportedThinkingLevels: ['LOW', 'MEDIUM', 'HIGH'],
-      defaultThinkingLevel: 'LOW',
-    },
-    contextCapabilities: {
-      ...GEMINI_FLASH_CONTEXT_SPEC,
-      capabilitySource: 'verified',
-      capabilityNote:
-        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
-    },
-  },
-  {
-    id: 'google-gemini-3-1-flash-lite',
-    providerId: 'gemini',
-    displayName: 'Gemini 3.1 Flash-Lite',
-    apiModelId: 'gemini-3.1-flash-lite',
-    description: 'Cost-efficient Gemini Lite model verified for structured conversational replies.',
-    quota: {
-      freeTierNote:
-        'Informational only: Low-cost / free-tier limits are enforced per Google AI Studio project.',
-      observedLimitsNote:
-        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels plus JSON schema output.',
-      isInformationalOnly: true,
-    },
-    capabilities: {
-      supportsSystemInstruction: true,
-      supportsStructuredJsonSchema: true,
-      supportsJsonObjectMode: true,
-      ...GEMINI_FLASH_LITE_THINKING_SPEC,
-    },
-    contextCapabilities: {
-      ...GEMINI_FLASH_CONTEXT_SPEC,
-      capabilitySource: 'verified',
-      capabilityNote:
-        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
-    },
-  },
-  {
-    id: 'google-gemini-3-5-flash-lite',
-    providerId: 'gemini',
-    displayName: 'Gemini 3.5 Flash-Lite',
-    apiModelId: 'gemini-3.5-flash-lite',
-    description: 'High-speed lightweight Gemini model with low-latency JSON responses.',
-    quota: {
-      freeTierNote:
-        'Informational only: Low-cost / free-tier limits are enforced per Google AI Studio project.',
-      observedLimitsNote:
-        'Verified capabilities (informational): Supports MINIMAL, LOW, MEDIUM, and HIGH thinking levels plus JSON schema output.',
-      isInformationalOnly: true,
-    },
-    capabilities: {
-      supportsSystemInstruction: true,
-      supportsStructuredJsonSchema: true,
-      supportsJsonObjectMode: true,
-      ...GEMINI_FLASH_LITE_THINKING_SPEC,
-    },
-    contextCapabilities: {
-      ...GEMINI_FLASH_CONTEXT_SPEC,
-      capabilitySource: 'verified',
-      capabilityNote:
-        'Google AI Studio documents a 1,048,576-token context window and 65,536-token maximum output limit.',
-    },
-  },
-  {
-    id: 'google-gemma-4-26b-a4b-it',
-    providerId: 'gemini',
-    displayName: 'Gemma 4 26B A4B Instruct',
-    apiModelId: 'gemma-4-26b-a4b-it',
-    description: 'Open-weight instruction model suitable for conversational AI testing.',
-    quota: {
-      freeTierNote: 'Informational only: Available through Google AI Studio free tier.',
-      observedLimitsNote:
-        'Observed limits (informational, not guaranteed): 14,400 requests/day · 30 requests/minute · 16,000 input tokens/minute. Supports MINIMAL and HIGH thinking only.',
-      isInformationalOnly: true,
-    },
-    capabilities: {
-      supportsSystemInstruction: true,
-      supportsStructuredJsonSchema: true,
-      supportsJsonObjectMode: true,
-      ...GEMMA_4_THINKING_SPEC,
-    },
-    contextCapabilities: {
-      ...GEMMA_4_CONTEXT_SPEC,
-      capabilitySource: 'verified',
-      capabilityNote:
-        'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
-    },
-  },
-  {
-    id: 'google-gemma-4-31b-it',
-    providerId: 'gemini',
-    displayName: 'Gemma 4 31B IT',
-    apiModelId: 'gemma-4-31b-it',
-    description: 'Larger open-weight Gemma 4 instruction model hosted via Google AI Studio.',
-    quota: {
-      freeTierNote: 'Informational only: Available through Google AI Studio; subject to model capacity.',
-      observedLimitsNote:
-        'Observed limits (informational, not guaranteed): Supports MINIMAL and HIGH thinking only (LOW/MEDIUM rejected); may have higher latency or transient 503 capacity spikes.',
-      isInformationalOnly: true,
-    },
-    capabilities: {
-      supportsSystemInstruction: true,
-      supportsStructuredJsonSchema: true,
-      supportsJsonObjectMode: true,
-      ...GEMMA_4_THINKING_SPEC,
-    },
-    contextCapabilities: {
-      ...GEMMA_4_CONTEXT_SPEC,
-      capabilitySource: 'verified',
-      capabilityNote:
-        'Google AI Studio documents a 256K (262,144-token) context window and 32,768 standard API max output tokens.',
-    },
-  },
   // --- Cloudflare AI Gateway ---
   {
     id: 'cloudflare-gemini-3-8-flash',
@@ -441,16 +312,9 @@ export function findCatalogModelByApiId(
   if (!normalized) {
     return null;
   }
-  const normalizedNoPrefix =
-    providerId === 'gemini' && normalized.startsWith('models/')
-      ? normalized.slice('models/'.length)
-      : normalized;
   return (
     AI_MODEL_CATALOG.find(
-      (entry) =>
-        entry.providerId === providerId &&
-        (entry.apiModelId.toLowerCase() === normalized ||
-          entry.apiModelId.toLowerCase() === normalizedNoPrefix),
+      (entry) => entry.providerId === providerId && entry.apiModelId.toLowerCase() === normalized,
     ) ?? null
   );
 }
@@ -467,17 +331,11 @@ export function resolveCatalogModelForProvider(
   if (!normalized) {
     return null;
   }
-  const normalizedNoPrefix =
-    providerId === 'gemini' && normalized.startsWith('models/')
-      ? normalized.slice('models/'.length)
-      : normalized;
   return (
     AI_MODEL_CATALOG.find(
       (entry) =>
         entry.providerId === providerId &&
-        (entry.id.toLowerCase() === normalized ||
-          entry.apiModelId.toLowerCase() === normalized ||
-          entry.apiModelId.toLowerCase() === normalizedNoPrefix),
+        (entry.id.toLowerCase() === normalized || entry.apiModelId.toLowerCase() === normalized),
     ) ?? null
   );
 }
@@ -517,7 +375,7 @@ export type ContextCapabilityOverridesMap = Readonly<
  * Resolves context window & token capability metadata for a provider + model pair.
  *
  * - Never copies limits from sibling models when a model is unknown.
- * - Handles provider-scoped IDs (Google AI Studio, Cloudflare AI Gateway, Workers AI).
+ * - Handles provider-scoped IDs (Cloudflare AI Gateway, Cloudflare Workers AI).
  * - Exposes unverified/custom models safely with `capabilitySource: 'unknown'` and `null` limits
  *   while allowing explicit configurable overrides.
  */
@@ -564,9 +422,7 @@ export function resolveModelContextCapabilities(
 
   if (
     rawModel &&
-    (normalizedProvider === 'gemini' ||
-      normalizedProvider === 'cloudflare' ||
-      normalizedProvider === 'cloudflare-workers-ai')
+    (normalizedProvider === 'cloudflare' || normalizedProvider === 'cloudflare-workers-ai')
   ) {
     const matched = resolveCatalogModelForProvider(normalizedProvider, rawModel);
     if (matched) {
@@ -656,4 +512,200 @@ export function resolveEffectiveModelThinkingLevel(
   }
   return capabilities.defaultThinkingLevel ?? supported[0] ?? null;
 }
+
+export const DEFAULT_CLOUDFLARE_CATALOG_MODEL_ID = 'cloudflare-gemini-3-8-flash' as const;
+export const DEFAULT_CLOUDFLARE_API_MODEL_ID = 'google/gemini-3.8-flash' as const;
+
+export const LEGACY_GOOGLE_PROVIDER_IDS = [
+  'gemini',
+  'google',
+  'google-ai-studio',
+  'google_ai_studio',
+] as const;
+
+const LEGACY_GOOGLE_MODEL_TO_CLOUDFLARE_ID: Readonly<Record<string, string>> = {
+  'google-gemini-3-8-flash': 'cloudflare-gemini-3-8-flash',
+  'gemini-3.8-flash': 'cloudflare-gemini-3-8-flash',
+  'models/gemini-3.8-flash': 'cloudflare-gemini-3-8-flash',
+  'google-gemini-3-1-flash-lite': 'cloudflare-gemini-3-1-flash-lite',
+  'gemini-3.1-flash-lite': 'cloudflare-gemini-3-1-flash-lite',
+  'models/gemini-3.1-flash-lite': 'cloudflare-gemini-3-1-flash-lite',
+  'google-gemini-3-5-flash-lite': 'cloudflare-gemini-3-5-flash-lite',
+  'gemini-3.5-flash-lite': 'cloudflare-gemini-3-5-flash-lite',
+  'models/gemini-3.5-flash-lite': 'cloudflare-gemini-3-5-flash-lite',
+  'google-gemma-4-26b-a4b-it': 'cloudflare-gemma-4-26b-a4b-it',
+  'gemma-4-26b-a4b-it': 'cloudflare-gemma-4-26b-a4b-it',
+  'models/gemma-4-26b-a4b-it': 'cloudflare-gemma-4-26b-a4b-it',
+  'google-gemma-4-31b-it': 'cloudflare-gemma-4-31b-it',
+  'gemma-4-31b-it': 'cloudflare-gemma-4-31b-it',
+  'models/gemma-4-31b-it': 'cloudflare-gemma-4-31b-it',
+};
+
+export interface LegacyProviderMigrationInput {
+  providerId?: string | null;
+  modelId?: string | null;
+}
+
+export interface LegacyProviderMigrationResult {
+  readonly providerId: BackendProviderId;
+  readonly modelId: string | null;
+  readonly apiModelId: string | null;
+  readonly migrated: boolean;
+  readonly reason: string | null;
+}
+
+/**
+ * Resolves a legacy standalone Google AI Studio model identifier (or already-migrated
+ * Cloudflare AI Gateway identifier) to its Cloudflare AI Gateway catalog entry.
+ */
+export function mapLegacyGoogleModelToCloudflare(
+  rawModelId: string | null | undefined,
+): AIModelCatalogEntry | null {
+  const normalized = (rawModelId ?? '').trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  const direct = resolveCatalogModelForProvider('cloudflare', normalized);
+  if (direct) {
+    return direct;
+  }
+  const mappedId = LEGACY_GOOGLE_MODEL_TO_CLOUDFLARE_ID[normalized];
+  return mappedId ? findCatalogModelById(mappedId) : null;
+}
+
+/**
+ * Deterministically and idempotently migrates persisted or configured AI provider/model
+ * selections from the removed standalone Google AI Studio provider to Cloudflare AI Gateway.
+ *
+ * - Never overwrites valid `cloudflare`, `cloudflare-workers-ai`, or `mock` selections.
+ * - Preserves selected Google models when they map to one of the 5 Cloudflare AI Gateway models.
+ * - Falls back to the default Cloudflare AI Gateway model (`google/gemini-3.8-flash`) if a
+ *   migrated selection had no model or an unsupported model identifier.
+ * - Re-running migration on an already-migrated result produces identical output with `migrated: false`.
+ */
+export function migrateLegacyProviderSelection(
+  input: LegacyProviderMigrationInput,
+): LegacyProviderMigrationResult {
+  const rawProvider = (input.providerId ?? '').trim();
+  const normalizedProvider = rawProvider.toLowerCase();
+  const rawModel = (input.modelId ?? '').trim();
+
+  // 1. Preserve valid Mock Provider selection
+  if (normalizedProvider === 'mock') {
+    return {
+      providerId: 'mock',
+      modelId: null,
+      apiModelId: null,
+      migrated: false,
+      reason: null,
+    };
+  }
+
+  // 2. Preserve valid Cloudflare Workers AI selection
+  if (normalizedProvider === 'cloudflare-workers-ai' || normalizedProvider === 'workers-ai') {
+    const matched = rawModel
+      ? resolveCatalogModelForProvider('cloudflare-workers-ai', rawModel)
+      : null;
+    const isAlias = normalizedProvider !== 'cloudflare-workers-ai';
+    return {
+      providerId: 'cloudflare-workers-ai',
+      modelId: matched?.id ?? null,
+      apiModelId: matched?.apiModelId ?? (rawModel || null),
+      migrated: isAlias,
+      reason: isAlias ? `Normalized provider alias "${rawProvider}" to "cloudflare-workers-ai".` : null,
+    };
+  }
+
+  // 3. Preserve valid Cloudflare AI Gateway selection (and normalize legacy Google model IDs if attached)
+  if (
+    normalizedProvider === 'cloudflare' ||
+    normalizedProvider === 'cloudflare-gateway' ||
+    normalizedProvider === 'cloudflare-ai-gateway'
+  ) {
+    const isAlias = normalizedProvider !== 'cloudflare';
+    if (!rawModel) {
+      return {
+        providerId: 'cloudflare',
+        modelId: null,
+        apiModelId: null,
+        migrated: isAlias,
+        reason: isAlias ? `Normalized provider alias "${rawProvider}" to "cloudflare".` : null,
+      };
+    }
+
+    const directCf = resolveCatalogModelForProvider('cloudflare', rawModel);
+    if (directCf) {
+      return {
+        providerId: 'cloudflare',
+        modelId: directCf.id,
+        apiModelId: directCf.apiModelId,
+        migrated: isAlias,
+        reason: isAlias ? `Normalized provider alias "${rawProvider}" to "cloudflare".` : null,
+      };
+    }
+
+    const mappedLegacyModel = mapLegacyGoogleModelToCloudflare(rawModel);
+    if (mappedLegacyModel) {
+      return {
+        providerId: 'cloudflare',
+        modelId: mappedLegacyModel.id,
+        apiModelId: mappedLegacyModel.apiModelId,
+        migrated: true,
+        reason: `Migrated legacy Google model "${rawModel}" to Cloudflare AI Gateway model "${mappedLegacyModel.apiModelId}".`,
+      };
+    }
+
+    // Preserve explicit custom Cloudflare model identifier untouched
+    return {
+      providerId: 'cloudflare',
+      modelId: null,
+      apiModelId: rawModel,
+      migrated: isAlias,
+      reason: isAlias ? `Normalized provider alias "${rawProvider}" to "cloudflare".` : null,
+    };
+  }
+
+  // 4. Migrate removed standalone Google AI Studio provider to Cloudflare AI Gateway
+  const defaultCfEntry =
+    findCatalogModelById(DEFAULT_CLOUDFLARE_CATALOG_MODEL_ID) ??
+    getDefaultCatalogModelForProvider('cloudflare')!;
+
+  if ((LEGACY_GOOGLE_PROVIDER_IDS as readonly string[]).includes(normalizedProvider)) {
+    const mappedModel = mapLegacyGoogleModelToCloudflare(rawModel) ?? defaultCfEntry;
+    return {
+      providerId: 'cloudflare',
+      modelId: mappedModel.id,
+      apiModelId: mappedModel.apiModelId,
+      migrated: true,
+      reason: rawModel && mapLegacyGoogleModelToCloudflare(rawModel)
+        ? `Migrated legacy provider "${rawProvider}" to "cloudflare" while preserving model "${mappedModel.displayName}".`
+        : `Migrated legacy provider "${rawProvider}" to "cloudflare" using default model "${defaultCfEntry.displayName}".`,
+    };
+  }
+
+  // 5. Unset or unknown provider -> default to Cloudflare AI Gateway
+  const resolvedModel = rawModel ? mapLegacyGoogleModelToCloudflare(rawModel) : null;
+  if (!normalizedProvider) {
+    return {
+      providerId: 'cloudflare',
+      modelId: resolvedModel?.id ?? null,
+      apiModelId: resolvedModel?.apiModelId ?? (rawModel || null),
+      migrated: Boolean(resolvedModel && resolvedModel.id !== rawModel && resolvedModel.apiModelId !== rawModel),
+      reason:
+        resolvedModel && resolvedModel.id !== rawModel && resolvedModel.apiModelId !== rawModel
+          ? `Migrated legacy model "${rawModel}" to Cloudflare AI Gateway model "${resolvedModel.apiModelId}".`
+          : null,
+    };
+  }
+
+  const fallbackEntry = resolvedModel ?? defaultCfEntry;
+  return {
+    providerId: 'cloudflare',
+    modelId: fallbackEntry.id,
+    apiModelId: fallbackEntry.apiModelId,
+    migrated: true,
+    reason: `Migrated unsupported provider "${rawProvider}" to default provider "cloudflare" (${fallbackEntry.displayName}).`,
+  };
+}
+
 

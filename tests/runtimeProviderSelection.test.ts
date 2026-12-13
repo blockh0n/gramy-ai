@@ -40,10 +40,7 @@ function createValidRespondPayload(
 function createAllReadyConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): ServerConfig {
   return loadServerConfig({
     NODE_ENV: 'development',
-    AI_PROVIDER: 'gemini',
-    GEMINI_API_KEY: 'super-secret-gemini-key-do-not-leak',
-    GEMINI_MODEL: 'gemini-3.8-flash',
-    GEMINI_THINKING_LEVEL: 'LOW',
+    AI_PROVIDER: 'cloudflare',
     CLOUDFLARE_ACCOUNT_ID: 'cf-acct-123',
     CLOUDFLARE_GATEWAY_ID: 'cf-gw-456',
     CLOUDFLARE_API_TOKEN: 'super-secret-cloudflare-token-do-not-leak',
@@ -79,13 +76,11 @@ async function startTestServer(
   };
 }
 
-test('ProviderRegistry resolves startup default from AI_PROVIDER and resets on restart', () => {
-  const defaultCfg = loadServerConfig({
-    GEMINI_API_KEY: 'test-key-default',
-  });
+test('ProviderRegistry defaults to cloudflare on fresh startup, respects AI_PROVIDER, and resets on restart', () => {
+  const defaultCfg = loadServerConfig({});
   const defaultRegistry = new ProviderRegistry(defaultCfg);
-  assert.equal(defaultRegistry.getStartupProviderId(), 'gemini');
-  assert.equal(defaultRegistry.getActiveProviderId(), 'gemini');
+  assert.equal(defaultRegistry.getStartupProviderId(), 'cloudflare');
+  assert.equal(defaultRegistry.getActiveProviderId(), 'cloudflare');
 
   const cfCfg = createAllReadyConfig({ AI_PROVIDER: 'cloudflare' });
   const cfRegistry = new ProviderRegistry(cfCfg);
@@ -104,7 +99,7 @@ test('ProviderRegistry resolves startup default from AI_PROVIDER and resets on r
   assert.equal(restartedRegistry.getStartupProviderId(), 'cloudflare');
 });
 
-test('GET /api/providers and POST /api/providers/active switch between gemini, cloudflare, and mock without leaking secrets', async () => {
+test('GET /api/providers exposes exactly 3 final providers with exact metadata and switches across cloudflare, cloudflare-workers-ai, and mock without leaking secrets', async () => {
   const config = createAllReadyConfig();
   const registry = new ProviderRegistry(config);
   const service = new CompanionAIService(registry, 10_000);
@@ -114,33 +109,72 @@ test('GET /api/providers and POST /api/providers/active switch between gemini, c
     const listRes = await fetch(`${baseUrl}/api/providers`);
     assert.equal(listRes.status, 200);
     const listRaw = await listRes.text();
-    assert.ok(!listRaw.includes('super-secret-gemini-key-do-not-leak'));
     assert.ok(!listRaw.includes('super-secret-cloudflare-token-do-not-leak'));
 
     const listBody = JSON.parse(listRaw) as ProvidersListResponse;
-    assert.equal(listBody.activeProvider, 'gemini');
-    assert.equal(listBody.startupProvider, 'gemini');
+    assert.equal(listBody.activeProvider, 'cloudflare');
+    assert.equal(listBody.startupProvider, 'cloudflare');
     assert.equal(listBody.runtimeSwitchingEnabled, true);
-    assert.equal(listBody.providers.length, 4);
+    assert.equal(listBody.providers.length, 3);
+    assert.deepEqual(
+      listBody.providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+      })),
+      [
+        {
+          id: 'cloudflare',
+          name: 'Cloudflare AI Gateway',
+          description: 'Unified AI access through Cloudflare AI Gateway.',
+        },
+        {
+          id: 'cloudflare-workers-ai',
+          name: 'Cloudflare Workers AI',
+          description: 'Direct access to models hosted on Cloudflare Workers AI.',
+        },
+        {
+          id: 'mock',
+          name: 'Mock Provider',
+          description: 'Built-in local responses for offline development and testing.',
+        },
+      ],
+    );
 
-    const geminiEntry = listBody.providers.find((p) => p.id === 'gemini');
     const cfEntry = listBody.providers.find((p) => p.id === 'cloudflare');
     const workersEntry = listBody.providers.find((p) => p.id === 'cloudflare-workers-ai');
     const mockEntry = listBody.providers.find((p) => p.id === 'mock');
-    assert.equal(geminiEntry?.name, 'Google AI Studio');
-    assert.equal(geminiEntry?.model, 'gemini-3.8-flash');
-    assert.equal(geminiEntry?.ready, true);
-    assert.equal(cfEntry?.name, 'Cloudflare AI Gateway');
     assert.equal(cfEntry?.model, 'google/gemini-3.8-flash');
     assert.equal(cfEntry?.ready, true);
-    assert.equal(workersEntry?.name, 'Cloudflare Workers AI');
     assert.equal(workersEntry?.model, '@cf/zai-org/glm-4.7-flash');
     assert.equal(workersEntry?.ready, true);
-    assert.equal(mockEntry?.name, 'Mock Provider');
     assert.equal(mockEntry?.model, 'Mock');
     assert.equal(mockEntry?.ready, true);
 
-    // Switch gemini -> cloudflare
+    // Switch cloudflare -> cloudflare-workers-ai
+    const toWorkersRes = await fetch(`${baseUrl}/api/providers/active`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [DEV_CONTROLS_HEADER]: '1',
+      },
+      body: JSON.stringify({ provider: 'cloudflare-workers-ai' }),
+    });
+    assert.equal(toWorkersRes.status, 200);
+    const toWorkersRaw = await toWorkersRes.text();
+    assert.ok(!toWorkersRaw.includes('super-secret-cloudflare-token-do-not-leak'));
+    const toWorkers = JSON.parse(toWorkersRaw) as SetActiveProviderResponse;
+    assert.equal(toWorkers.success, true);
+    assert.equal(toWorkers.activeProvider, 'cloudflare-workers-ai');
+    assert.equal(toWorkers.model, '@cf/zai-org/glm-4.7-flash');
+
+    const healthAfterWorkers = (await (
+      await fetch(`${baseUrl}/api/health`)
+    ).json()) as CompanionHealthResponse;
+    assert.equal(healthAfterWorkers.activeProvider, 'cloudflare-workers-ai');
+    assert.equal(healthAfterWorkers.model, '@cf/zai-org/glm-4.7-flash');
+
+    // Switch cloudflare-workers-ai -> cloudflare
     const toCfRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: {
@@ -150,32 +184,11 @@ test('GET /api/providers and POST /api/providers/active switch between gemini, c
       body: JSON.stringify({ provider: 'cloudflare' }),
     });
     assert.equal(toCfRes.status, 200);
-    const toCfRaw = await toCfRes.text();
-    assert.ok(!toCfRaw.includes('super-secret-cloudflare-token-do-not-leak'));
-    const toCf = JSON.parse(toCfRaw) as SetActiveProviderResponse;
-    assert.equal(toCf.success, true);
+    const toCf = (await toCfRes.json()) as SetActiveProviderResponse;
     assert.equal(toCf.activeProvider, 'cloudflare');
     assert.equal(toCf.model, 'google/gemini-3.8-flash');
 
-    const healthAfterCf = (await (await fetch(`${baseUrl}/api/health`)).json()) as CompanionHealthResponse;
-    assert.equal(healthAfterCf.activeProvider, 'cloudflare');
-    assert.equal(healthAfterCf.model, 'google/gemini-3.8-flash');
-
-    // Switch cloudflare -> gemini
-    const toGeminiRes = await fetch(`${baseUrl}/api/providers/active`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        [DEV_CONTROLS_HEADER]: '1',
-      },
-      body: JSON.stringify({ provider: 'gemini' }),
-    });
-    assert.equal(toGeminiRes.status, 200);
-    const toGemini = (await toGeminiRes.json()) as SetActiveProviderResponse;
-    assert.equal(toGemini.activeProvider, 'gemini');
-    assert.equal(toGemini.model, 'gemini-3.8-flash');
-
-    // Switch gemini -> mock
+    // Switch cloudflare -> mock
     const toMockRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: {
@@ -205,13 +218,11 @@ test('GET /api/providers and POST /api/providers/active switch between gemini, c
   }
 });
 
-test('POST /api/providers/active rejects unconfigured, error, unsupported, and malformed requests while preserving active provider', async () => {
-  // Gemini ready, Cloudflare unconfigured (missing credentials), Mock ready
+test('POST /api/providers/active rejects removed gemini provider, unconfigured, error, unsupported, and malformed requests while preserving active provider', async () => {
+  // Mock active, Cloudflare unconfigured (missing credentials)
   const config = loadServerConfig({
     NODE_ENV: 'development',
-    AI_PROVIDER: 'gemini',
-    GEMINI_API_KEY: 'valid-gemini-key',
-    GEMINI_MODEL: 'gemini-3.8-flash',
+    AI_PROVIDER: 'mock',
     CLOUDFLARE_ACCOUNT_ID: '',
     CLOUDFLARE_GATEWAY_ID: '',
     CLOUDFLARE_API_TOKEN: '',
@@ -221,7 +232,18 @@ test('POST /api/providers/active rejects unconfigured, error, unsupported, and m
   const { baseUrl, close } = await startTestServer(service, { allowRuntimeProviderSwitch: true });
 
   try {
-    // 1. Unconfigured provider -> 409 INVALID_CONFIG, active remains gemini
+    // 1. Removed standalone gemini provider -> 400 INVALID_REQUEST
+    const removedGeminiRes = await fetch(`${baseUrl}/api/providers/active`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
+      body: JSON.stringify({ provider: 'gemini' }),
+    });
+    assert.equal(removedGeminiRes.status, 400);
+    const removedGeminiErr = (await removedGeminiRes.json()) as CompanionApiErrorResponse;
+    assert.equal(removedGeminiErr.error.code, 'INVALID_REQUEST');
+    assert.equal(registry.getActiveProviderId(), 'mock');
+
+    // 2. Unconfigured provider -> 409 INVALID_CONFIG, active remains mock
     const unconfRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
@@ -231,9 +253,9 @@ test('POST /api/providers/active rejects unconfigured, error, unsupported, and m
     const unconfErr = (await unconfRes.json()) as CompanionApiErrorResponse;
     assert.equal(unconfErr.error.code, 'INVALID_CONFIG');
     assert.equal(unconfErr.error.retryable, false);
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'mock');
 
-    // 2. Unsupported provider ID -> 400 INVALID_REQUEST
+    // 3. Unsupported provider ID -> 400 INVALID_REQUEST
     const unsupportedRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
@@ -242,25 +264,25 @@ test('POST /api/providers/active rejects unconfigured, error, unsupported, and m
     assert.equal(unsupportedRes.status, 400);
     const unsupportedErr = (await unsupportedRes.json()) as CompanionApiErrorResponse;
     assert.equal(unsupportedErr.error.code, 'INVALID_REQUEST');
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'mock');
 
-    // 3. Extra override fields (model/apiKey) -> 400 INVALID_REQUEST
+    // 4. Extra override fields (model/apiKey) -> 400 INVALID_REQUEST
     const extraFieldsRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
       body: JSON.stringify({ provider: 'mock', model: 'evil-model' }),
     });
     assert.equal(extraFieldsRes.status, 400);
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'mock');
 
-    // 4. Malformed body -> 400 INVALID_REQUEST
+    // 5. Malformed body -> 400 INVALID_REQUEST
     const badBodyRes = await fetch(`${baseUrl}/api/providers/active`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [DEV_CONTROLS_HEADER]: '1' },
       body: JSON.stringify({}),
     });
     assert.equal(badBodyRes.status, 400);
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'mock');
   } finally {
     await close();
   }
@@ -285,33 +307,33 @@ test('POST /api/providers/active rejects unconfigured, error, unsupported, and m
 });
 
 test('In-flight request completes under its original provider while concurrent post-switch request uses new provider and AbortSignal still cancels cleanly', async () => {
-  const config = createAllReadyConfig({ AI_PROVIDER: 'gemini' });
+  const config = createAllReadyConfig({ AI_PROVIDER: 'cloudflare' });
   const registry = new ProviderRegistry(config);
 
-  let releaseSlowGemini!: () => void;
-  let slowGeminiStarted!: () => void;
+  let releaseSlowCf!: () => void;
+  let slowCfStarted!: () => void;
   const slowStartedPromise = new Promise<void>((resolve) => {
-    slowGeminiStarted = resolve;
+    slowCfStarted = resolve;
   });
   const slowGate = new Promise<void>((resolve) => {
-    releaseSlowGemini = resolve;
+    releaseSlowCf = resolve;
   });
 
-  // Replace only the internal gemini provider with a controllable slow stub to deterministically test concurrency
-  const slowGeminiStub: ServerAIProvider = {
-    id: 'gemini',
+  // Replace only the internal cloudflare provider with a controllable slow stub to deterministically test concurrency
+  const slowCfStub: ServerAIProvider = {
+    id: 'cloudflare',
     mode: 'real',
     getStatus: (): ServerProviderStatus => ({
-      id: 'gemini',
+      id: 'cloudflare',
       mode: 'real',
-      model: 'gemini-3.8-flash',
-      thinkingLevel: 'LOW',
+      model: 'google/gemini-3.8-flash',
+      thinkingLevel: null,
       configured: true,
       configurationStatus: 'ready',
       configurationNote: 'Stub ready',
     }),
     generateResponse: async (req, signal) => {
-      slowGeminiStarted();
+      slowCfStarted();
       await new Promise<void>((resolve, reject) => {
         if (signal?.aborted) {
           reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
@@ -325,9 +347,9 @@ test('In-flight request completes under its original provider while concurrent p
         });
       });
       return {
-        model: 'gemini-3.8-flash',
+        model: 'google/gemini-3.8-flash',
         response: {
-          message: `Gemini reply for ${req.conversationId}`,
+          message: `Cloudflare reply for ${req.conversationId}`,
           conversationalIntent: { type: 'answering' },
         },
       };
@@ -335,13 +357,13 @@ test('In-flight request completes under its original provider while concurrent p
   };
 
   (registry as unknown as { providers: Map<string, ServerAIProvider> }).providers.set(
-    'gemini',
-    slowGeminiStub,
+    'cloudflare',
+    slowCfStub,
   );
 
   const service = new CompanionAIService(registry, 10_000);
 
-  // Start request #1 under gemini in conversation A
+  // Start request #1 under cloudflare in conversation A
   const inflightPromise = service.respond(
     createValidRespondPayload({ requestId: 'req-inflight-1', conversationId: 'conv-A' }),
   );
@@ -358,15 +380,15 @@ test('In-flight request completes under its original provider while concurrent p
   assert.equal(postSwitchRes.provider, 'mock');
   assert.equal(postSwitchRes.conversationId, 'conv-B');
 
-  // Release request #1 -> must still complete cleanly under gemini for conversation A
-  releaseSlowGemini();
+  // Release request #1 -> must still complete cleanly under cloudflare for conversation A
+  releaseSlowCf();
   const inflightRes = await inflightPromise;
-  assert.equal(inflightRes.provider, 'gemini');
+  assert.equal(inflightRes.provider, 'cloudflare');
   assert.equal(inflightRes.conversationId, 'conv-A');
-  assert.equal(inflightRes.response.message, 'Gemini reply for conv-A');
+  assert.equal(inflightRes.response.message, 'Cloudflare reply for conv-A');
 
-  // Verify AbortSignal cancellation still works after switching back to gemini
-  service.setActiveProvider('gemini');
+  // Verify AbortSignal cancellation still works after switching back to cloudflare
+  service.setActiveProvider('cloudflare');
   const abortController = new AbortController();
   abortController.abort();
   await assert.rejects(
@@ -396,7 +418,7 @@ test('Security boundaries: /api/companion/respond rejects client provider overri
     assert.equal(noHeaderRes.status, 403);
     const noHeaderErr = (await noHeaderRes.json()) as CompanionApiErrorResponse;
     assert.equal(noHeaderErr.error.code, 'FORBIDDEN');
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'cloudflare');
 
     // Normal conversation route must reject client-supplied provider override
     const overrideRes = await fetch(`${devServer.baseUrl}/api/companion/respond`, {
@@ -404,7 +426,7 @@ test('Security boundaries: /api/companion/respond rejects client provider overri
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...createValidRespondPayload(),
-        provider: 'cloudflare',
+        provider: 'mock',
       }),
     });
     assert.equal(overrideRes.status, 400);
@@ -430,7 +452,7 @@ test('Security boundaries: /api/companion/respond rejects client provider overri
     assert.equal(prodSwitchRes.status, 403);
     const prodSwitchErr = (await prodSwitchRes.json()) as CompanionApiErrorResponse;
     assert.equal(prodSwitchErr.error.code, 'FORBIDDEN');
-    assert.equal(registry.getActiveProviderId(), 'gemini');
+    assert.equal(registry.getActiveProviderId(), 'cloudflare');
   } finally {
     await prodServer.close();
   }

@@ -146,6 +146,7 @@ test('Vue Router lifecycle preserves Primary and Settings Hub across Secondary a
     conversations,
     character,
     settings: appSettings.settings,
+    initialProviderMode: 'mock',
   });
 
   const NavigationStub = defineComponent({
@@ -383,6 +384,7 @@ test('Shared settings, Character Engine, and in-flight AI generation survive rou
     conversations,
     character,
     settings: appSettings.settings,
+    initialProviderMode: 'mock',
   });
 
   const { router } = (await import('@/router')).createAppRouter({

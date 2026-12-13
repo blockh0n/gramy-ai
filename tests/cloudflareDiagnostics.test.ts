@@ -333,9 +333,9 @@ test('Minimal diagnostic probe omits optional params and parameter compatibility
   assert.equal(minimalRes.diagnostics.minimalProbe?.reportedModel, 'google/gemini-3.8-flash');
 
   // 3. Switching active Cloudflare model resets model-specific probe diagnostics to avoid stale results
-  provider.setModel('google-ai-studio/gemma-4-26b-a4b-it');
+  provider.setModel('google/gemma-4-26b-a4b-it');
   const afterSwitchDiag = provider.getDiagnostics();
-  assert.equal(afterSwitchDiag.configuredModel, 'google-ai-studio/gemma-4-26b-a4b-it');
+  assert.equal(afterSwitchDiag.configuredModel, 'google/gemma-4-26b-a4b-it');
   assert.equal(afterSwitchDiag.configuredModelId, 'cloudflare-gemma-4-26b-a4b-it');
   assert.equal(afterSwitchDiag.configuredThinkingLevel, 'MINIMAL');
   assert.equal(afterSwitchDiag.minimalProbe, null);
@@ -345,8 +345,7 @@ test('Minimal diagnostic probe omits optional params and parameter compatibility
 test('Express Cloudflare diagnostics endpoints enforce developer guards, body validation, and secret isolation', async () => {
   const config = loadServerConfig({
     NODE_ENV: 'development',
-    AI_PROVIDER: 'gemini',
-    GEMINI_API_KEY: 'secret-gemini-key',
+    AI_PROVIDER: 'cloudflare',
     CLOUDFLARE_ACCOUNT_ID: 'acct-route-1',
     CLOUDFLARE_GATEWAY_ID: 'gw-route-1',
     CLOUDFLARE_API_TOKEN: 'cf-route-secret-token',

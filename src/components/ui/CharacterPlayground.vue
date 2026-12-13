@@ -1135,7 +1135,7 @@ onUnmounted(() => {
           <div class="playground-provider-summary__row">
             <span>{{ t('playground.providerDiag.startupDefault') }}</span>
             <span class="playground-diag-row__mono">
-              {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'gemini' }}
+              {{ intelligenceDiagnostics.providerCatalog.startupProvider ?? 'cloudflare' }}
             </span>
           </div>
           <div

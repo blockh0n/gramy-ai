@@ -131,7 +131,7 @@ function extractPriorAssistantMessage(request: CompanionAIRequest): string | nul
 
 /**
  * Deterministic Mock Companion AI Provider.
- * Implements the exact same AIProvider contract as the real backend-proxied Gemini model,
+ * Implements the exact same AIProvider contract as the real backend-proxied AI providers,
  * emitting v2 structured responses adapted to active Personality, live Emotional Snapshot,
  * and active Conversation Window while supporting fault injection for resilient testing.
  */

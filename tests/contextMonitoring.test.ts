@@ -22,7 +22,6 @@ import { loadServerConfig, type ServerConfig } from '../server/config.ts';
 import { BackendApiError } from '../server/errors.ts';
 import { CloudflareAIProvider } from '../server/providers/cloudflareProvider.ts';
 import { CloudflareWorkersAIProvider } from '../server/providers/cloudflareWorkersAiProvider.ts';
-import { GeminiServerProvider, type GeminiModelsClient } from '../server/providers/geminiProvider.ts';
 import { ProviderRegistry } from '../server/providers/providerRegistry.ts';
 import { ServerMockProvider } from '../server/providers/serverMockProvider.ts';
 import { validateCompanionRequest } from '../server/validation.ts';
@@ -77,10 +76,7 @@ const TEST_SETTINGS: AppSettings = {
 function createAllReadyConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): ServerConfig {
   return loadServerConfig({
     NODE_ENV: 'test',
-    AI_PROVIDER: 'gemini',
-    GEMINI_API_KEY: 'secret-gemini-test-key',
-    GEMINI_MODEL: 'gemini-3.8-flash',
-    GEMINI_THINKING_LEVEL: 'LOW',
+    AI_PROVIDER: 'cloudflare',
     CLOUDFLARE_ACCOUNT_ID: 'cf-acc-123',
     CLOUDFLARE_GATEWAY_ID: 'cf-gw-123',
     CLOUDFLARE_API_TOKEN: 'secret-cf-token',
@@ -189,10 +185,8 @@ function createCharacterHarness() {
 }
 
 test('1. Model context capabilities expose per-model verified/configured limits and never invent unknown values', () => {
-  assert.equal(AI_MODEL_CATALOG.length, 12);
+  assert.equal(AI_MODEL_CATALOG.length, 7);
 
-  const geminiFlash = findCatalogModelById('google-gemini-3-8-flash');
-  const gemma26b = findCatalogModelById('google-gemma-4-26b-a4b-it');
   const cfGemini = findCatalogModelById('cloudflare-gemini-3-8-flash');
   const cfFlashLite31 = findCatalogModelById('cloudflare-gemini-3-1-flash-lite');
   const cfFlashLite35 = findCatalogModelById('cloudflare-gemini-3-5-flash-lite');
@@ -201,14 +195,8 @@ test('1. Model context capabilities expose per-model verified/configured limits 
   const workersGlm = findCatalogModelById('workers-ai-glm-4-7-flash');
   const workersGemma = findCatalogModelById('workers-ai-gemma-4-26b-a4b-it');
 
-  assert.equal(geminiFlash?.contextCapabilities.contextWindowTokens, 1_048_576);
-  assert.equal(geminiFlash?.contextCapabilities.maxOutputTokens, 65_536);
-  assert.equal(geminiFlash?.contextCapabilities.capabilitySource, 'verified');
-
-  assert.equal(gemma26b?.contextCapabilities.contextWindowTokens, 262_144);
-  assert.equal(gemma26b?.contextCapabilities.maxOutputTokens, 32_768);
-  assert.equal(gemma26b?.contextCapabilities.capabilitySource, 'verified');
-
+  assert.equal(cfGemini?.contextCapabilities.contextWindowTokens, 1_048_576);
+  assert.equal(cfGemini?.contextCapabilities.maxOutputTokens, 65_536);
   assert.equal(cfGemini?.contextCapabilities.capabilitySource, 'configured');
   assert.equal(cfFlashLite31?.contextCapabilities.contextWindowTokens, 1_048_576);
   assert.equal(cfFlashLite31?.contextCapabilities.maxOutputTokens, 65_536);
@@ -227,13 +215,13 @@ test('1. Model context capabilities expose per-model verified/configured limits 
   assert.equal(workersGemma?.contextCapabilities.maxOutputTokens, null);
   assert.equal(workersGemma?.contextCapabilities.capabilitySource, 'verified');
 
-  // Supports Google `models/` prefix stripping
-  const prefixed = resolveModelContextCapabilities('gemini', 'models/gemini-3.8-flash');
-  assert.equal(prefixed.contextWindowTokens, 1_048_576);
-  assert.equal(prefixed.capabilitySource, 'verified');
+  // Resolves Cloudflare AI Gateway Google models accurately
+  const cfResolved = resolveModelContextCapabilities('cloudflare', 'google/gemini-3.8-flash');
+  assert.equal(cfResolved.contextWindowTokens, 1_048_576);
+  assert.equal(cfResolved.capabilitySource, 'configured');
 
   // Unknown model never copies sibling family capacity
-  const unknownGemma = resolveModelContextCapabilities('gemini', 'gemma-99-experimental');
+  const unknownGemma = resolveModelContextCapabilities('cloudflare', 'google/gemma-99-experimental');
   assert.equal(unknownGemma.contextWindowTokens, null);
   assert.equal(unknownGemma.maxOutputTokens, null);
   assert.equal(unknownGemma.capabilitySource, 'unknown');
@@ -429,11 +417,11 @@ test('5. Monitoring snapshot separates actual provider usage from local estimate
   const snapshot = buildContextMonitoringSnapshot({
     requestId: 'req-sep-1',
     conversationId: 'conv-sep-1',
-    provider: 'gemini',
+    provider: 'cloudflare',
     providerMode: 'real',
-    model: 'gemini-3.8-flash',
+    model: 'google/gemini-3.8-flash',
     modelDisplayName: 'Gemini 3.8 Flash',
-    capabilities: resolveModelContextCapabilities('gemini', 'gemini-3.8-flash'),
+    capabilities: resolveModelContextCapabilities('cloudflare', 'google/gemini-3.8-flash'),
     contextComposition: composition,
     providerUsage: {
       inputTokens: 950,
@@ -458,7 +446,8 @@ test('5. Monitoring snapshot separates actual provider usage from local estimate
     snapshot.contextComposition.totalEstimatedInputTokens.value,
   );
   assert.equal(snapshot.diagnostics.estimationMode, 'hybrid');
-  assert.equal(snapshot.diagnostics.confidence, 'high');
+  assert.equal(snapshot.capabilities.capabilitySource, 'configured');
+  assert.equal(snapshot.diagnostics.confidence, 'medium');
 
   // Snapshot never embeds raw prompt text or API keys
   const serialized = JSON.stringify(snapshot);
@@ -466,49 +455,56 @@ test('5. Monitoring snapshot separates actual provider usage from local estimate
   assert.equal(serialized.includes('You are Gramy, a gentle companion.'), false);
 });
 
-test('6. Backend service + providers attach ContextMonitoringSnapshot across Gemini, Cloudflare Gateway, Workers AI, and Mock', async () => {
-  // A. Gemini AI Studio with usageMetadata & thoughtsTokenCount
-  const geminiClient: GeminiModelsClient = {
-    models: {
-      generateContent: async () => ({
-        text: JSON.stringify({
-          message: 'Gemini monitoring active.',
-          conversationalIntent: { type: 'answering' },
-        }),
-        usageMetadata: {
-          promptTokenCount: 240,
-          candidatesTokenCount: 36,
-          thoughtsTokenCount: 14,
-          totalTokenCount: 290,
-        },
-      }),
-    },
-  };
+test('6. Backend service + providers attach ContextMonitoringSnapshot across Cloudflare Gateway, Workers AI, and Mock', async () => {
+  // A. Cloudflare AI Gateway with usage & reasoning_tokens
   const cfg = createAllReadyConfig();
   const registry = new ProviderRegistry(cfg);
   (registry as unknown as { providers: Map<string, unknown> }).providers.set(
-    'gemini',
-    new GeminiServerProvider(cfg, geminiClient),
+    'cloudflare',
+    new CloudflareAIProvider(cfg, async () => {
+      return new Response(
+        JSON.stringify({
+          model: 'google/gemini-3.8-flash',
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  message: 'Cloudflare Gateway monitoring active.',
+                  conversationalIntent: { type: 'answering' },
+                }),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 240,
+            completion_tokens: 36,
+            total_tokens: 290,
+            completion_tokens_details: { reasoning_tokens: 14 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }),
   );
   const service = new CompanionAIService(registry, 10_000);
 
   const providerList = service.listProviders(true);
-  const gemModelDesc = providerList.providers
-    .find((p) => p.id === 'gemini')
-    ?.models.find((m) => m.id === 'google-gemini-3-8-flash');
-  assert.equal(gemModelDesc?.contextCapabilities?.contextWindowTokens, 1_048_576);
-  assert.equal(gemModelDesc?.contextCapabilities?.capabilitySource, 'verified');
+  const cfModelDesc = providerList.providers
+    .find((p) => p.id === 'cloudflare')
+    ?.models.find((m) => m.id === 'cloudflare-gemini-3-8-flash');
+  assert.equal(cfModelDesc?.contextCapabilities?.contextWindowTokens, 1_048_576);
+  assert.equal(cfModelDesc?.contextCapabilities?.capabilitySource, 'configured');
 
-  const geminiResult = await service.respond(createSamplePayload(), undefined, {
+  const cfServiceResult = await service.respond(createSamplePayload(), undefined, {
     logDiagnostics: false,
   });
-  assert.ok(geminiResult.contextMonitoring);
-  assert.equal(geminiResult.contextMonitoring.providerMode, 'real');
-  assert.equal(geminiResult.contextMonitoring.usage.inputTokens.value, 240);
-  assert.equal(geminiResult.contextMonitoring.usage.inputTokens.source, 'actual');
-  assert.equal(geminiResult.contextMonitoring.usage.thinkingTokens.value, 14);
-  assert.equal(geminiResult.contextMonitoring.capabilities.contextWindowTokens, 1_048_576);
-  assert.equal(geminiResult.diagnostics?.contextMonitoring?.requestId, 'req-ctx-mon-1');
+  assert.ok(cfServiceResult.contextMonitoring);
+  assert.equal(cfServiceResult.contextMonitoring.providerMode, 'real');
+  assert.equal(cfServiceResult.contextMonitoring.usage.inputTokens.value, 240);
+  assert.equal(cfServiceResult.contextMonitoring.usage.inputTokens.source, 'actual');
+  assert.equal(cfServiceResult.contextMonitoring.usage.thinkingTokens.value, 14);
+  assert.equal(cfServiceResult.contextMonitoring.capabilities.contextWindowTokens, 1_048_576);
+  assert.equal(cfServiceResult.diagnostics?.contextMonitoring?.requestId, 'req-ctx-mon-1');
 
   // B. Mock Provider exposes unavailable usage (never simulated real usage)
   const mockProvider = new ServerMockProvider();

@@ -17,6 +17,7 @@ import type {
 } from '../../shared/companionApi';
 import {
   findCatalogModelByApiId,
+  migrateLegacyProviderSelection,
   resolveModelContextCapabilities,
   type AIModelContextCapabilities,
 } from '../../shared/aiModelCatalog';
@@ -56,12 +57,175 @@ import { buildCoordinatedPayload } from '@/intelligence/responseCoordinator';
 import { MockCompanionAIProvider } from '@/intelligence/providers/mockProvider';
 import { BackendProxyAIProvider } from '@/intelligence/providers/aiProvider';
 
+export const RUNTIME_AI_SELECTION_STORAGE_KEY = 'gramy.ai.runtime.v1';
+
+export type RuntimeSelectionStorageAdapter = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export interface PersistedRuntimeAISelection {
+  providerId: BackendProviderId;
+  modelId: string | null;
+}
+
+export interface PersistedAISelectionMigrationOutcome {
+  selection: PersistedRuntimeAISelection | null;
+  migrated: boolean;
+  reason: string | null;
+}
+
+function resolveDefaultStorage(): RuntimeSelectionStorageAdapter | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readLegacySelectionFromAppSettings(
+  storage: RuntimeSelectionStorageAdapter,
+): { providerId: string | null; modelId: string | null; rawSettings: Record<string, unknown> } | null {
+  try {
+    const raw = storage.getItem('gramy.settings.v1');
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const assistant =
+      typeof record.assistant === 'object' &&
+      record.assistant !== null &&
+      !Array.isArray(record.assistant)
+        ? (record.assistant as Record<string, unknown>)
+        : null;
+    if (!assistant) {
+      return null;
+    }
+    const providerId =
+      typeof assistant.provider === 'string'
+        ? assistant.provider
+        : typeof assistant.activeProvider === 'string'
+          ? assistant.activeProvider
+          : null;
+    const modelId =
+      typeof assistant.model === 'string'
+        ? assistant.model
+        : typeof assistant.activeModelId === 'string'
+          ? assistant.activeModelId
+          : null;
+    if (!providerId && !modelId) {
+      return null;
+    }
+    return { providerId, modelId, rawSettings: record };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads persisted runtime AI provider/model selection and deterministically migrates
+ * removed standalone Google AI Studio references (`gemini`, `google-ai-studio`, etc.)
+ * to Cloudflare AI Gateway (`cloudflare`). Idempotent on repeated execution.
+ */
+export function loadAndMigratePersistedAISelection(
+  storage: RuntimeSelectionStorageAdapter | null = resolveDefaultStorage(),
+): PersistedAISelectionMigrationOutcome {
+  if (!storage) {
+    return { selection: null, migrated: false, reason: null };
+  }
+
+  let rawProviderId: string | null = null;
+  let rawModelId: string | null = null;
+  let cameFromLegacySettings = false;
+  let legacySettingsRecord: Record<string, unknown> | null = null;
+
+  try {
+    const raw = storage.getItem(RUNTIME_AI_SELECTION_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        rawProviderId = typeof rec.providerId === 'string' ? rec.providerId : null;
+        rawModelId = typeof rec.modelId === 'string' ? rec.modelId : null;
+      }
+    }
+  } catch {
+    // Ignore malformed storage entries and fall through cleanly.
+  }
+
+  if (!rawProviderId && !rawModelId) {
+    const legacy = readLegacySelectionFromAppSettings(storage);
+    if (legacy) {
+      rawProviderId = legacy.providerId;
+      rawModelId = legacy.modelId;
+      cameFromLegacySettings = true;
+      legacySettingsRecord = legacy.rawSettings;
+    }
+  }
+
+  if (!rawProviderId && !rawModelId) {
+    return { selection: null, migrated: false, reason: null };
+  }
+
+  const migratedResult = migrateLegacyProviderSelection({
+    providerId: rawProviderId,
+    modelId: rawModelId,
+  });
+
+  const selection: PersistedRuntimeAISelection = {
+    providerId: migratedResult.providerId,
+    modelId: migratedResult.modelId,
+  };
+
+  if (migratedResult.migrated || cameFromLegacySettings) {
+    try {
+      storage.setItem(RUNTIME_AI_SELECTION_STORAGE_KEY, JSON.stringify(selection));
+      if (cameFromLegacySettings && legacySettingsRecord) {
+        const assistant = legacySettingsRecord.assistant as Record<string, unknown>;
+        delete assistant.provider;
+        delete assistant.activeProvider;
+        delete assistant.model;
+        delete assistant.activeModelId;
+        storage.setItem('gramy.settings.v1', JSON.stringify(legacySettingsRecord));
+      }
+    } catch {
+      // Non-fatal if storage is read-only or unavailable.
+    }
+  }
+
+  return {
+    selection,
+    migrated: migratedResult.migrated || cameFromLegacySettings,
+    reason: migratedResult.reason,
+  };
+}
+
+export function savePersistedAISelection(
+  selection: PersistedRuntimeAISelection,
+  storage: RuntimeSelectionStorageAdapter | null = resolveDefaultStorage(),
+): void {
+  if (!storage) {
+    return;
+  }
+  try {
+    storage.setItem(RUNTIME_AI_SELECTION_STORAGE_KEY, JSON.stringify(selection));
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
+}
+
 export interface CompanionIntelligenceOptions {
   conversations: ConversationWorkspaceController;
   character: CharacterController;
   settings: AppSettings;
+  initialProviderMode?: AIProviderMode;
   initialContextWindowSize?: number;
   realProxyEndpointUrl?: string;
+  storage?: RuntimeSelectionStorageAdapter | null;
   /** Optional provider overrides used by automated tests without changing production behavior */
   providers?: {
     mock?: AIProvider;
@@ -108,6 +272,10 @@ export function useCompanionIntelligence(
   options: CompanionIntelligenceOptions,
 ): CompanionIntelligenceController {
   const { conversations, character, settings } = options;
+  const runtimeStorage =
+    options.storage !== undefined ? options.storage : resolveDefaultStorage();
+  const initialPersisted = loadAndMigratePersistedAISelection(runtimeStorage);
+  let pendingPersistedSync: PersistedRuntimeAISelection | null = initialPersisted.selection;
 
   const defaultMockProvider = new MockCompanionAIProvider();
   const defaultRealProvider = new BackendProxyAIProvider({
@@ -117,7 +285,12 @@ export function useCompanionIntelligence(
   const mockProvider: AIProvider = options.providers?.mock ?? defaultMockProvider;
   const realProvider: AIProvider = options.providers?.real ?? defaultRealProvider;
 
-  const providerMode = ref<AIProviderMode>('mock');
+  // Default to backend-managed real mode (Cloudflare AI Gateway default on backend).
+  // Preserve explicit mock-only unit test overrides without silently falling back in production.
+  const initialMode: AIProviderMode =
+    options.initialProviderMode ??
+    (options.providers?.mock && !options.providers?.real ? 'mock' : 'real');
+  const providerMode = ref<AIProviderMode>(initialMode);
   const mockFaultMode = ref<MockFaultMode>('none');
   const contextWindowSize = ref<number>(
     options.initialContextWindowSize ?? DEFAULT_CONTEXT_WINDOW_SIZE,
@@ -862,6 +1035,25 @@ export function useCompanionIntelligence(
     const snapshot = await realProvider.checkHealth();
     backendHealth.value = snapshot;
     await Promise.all([refreshProviders(), refreshCloudflareDiagnostics()]);
+
+    if (pendingPersistedSync && providerCatalog.value.runtimeSwitchingEnabled) {
+      const target = pendingPersistedSync;
+      pendingPersistedSync = null;
+      const targetDescriptor = providerCatalog.value.providers.find(
+        (p) => p.id === target.providerId,
+      );
+      const needsProviderSync =
+        targetDescriptor?.ready && target.providerId !== providerCatalog.value.activeProvider;
+      const needsModelSync =
+        targetDescriptor?.ready &&
+        target.modelId !== null &&
+        target.modelId !== providerCatalog.value.activeModelId &&
+        targetDescriptor.models.some((m) => m.id === target.modelId);
+
+      if (needsProviderSync || needsModelSync) {
+        await selectBackendProvider(target.providerId, target.modelId ?? undefined);
+      }
+    }
   }
 
   async function selectBackendProvider(
@@ -889,6 +1081,11 @@ export function useCompanionIntelligence(
       const updated = await realProvider.setActiveProvider(providerId, { modelId });
       // Route companion requests through the backend so the selected server provider takes effect immediately.
       providerMode.value = 'real';
+      pendingPersistedSync = null;
+      savePersistedAISelection(
+        { providerId: updated.activeProvider, modelId: updated.activeModelId },
+        runtimeStorage,
+      );
       if (lastErrorText.value?.startsWith('INVALID_CONFIG')) {
         lastErrorText.value = null;
         lastErrorCode.value = null;
@@ -946,6 +1143,11 @@ export function useCompanionIntelligence(
     try {
       const updated = await realProvider.setActiveModel(modelId, { provider: providerId });
       providerMode.value = 'real';
+      pendingPersistedSync = null;
+      savePersistedAISelection(
+        { providerId: updated.activeProvider, modelId: updated.activeModelId },
+        runtimeStorage,
+      );
       if (lastErrorText.value?.startsWith('INVALID_CONFIG')) {
         lastErrorText.value = null;
         lastErrorCode.value = null;
@@ -1027,11 +1229,7 @@ export function useCompanionIntelligence(
     if (catalogMatch?.displayName) {
       return catalogMatch.displayName;
     }
-    if (
-      providerId === 'gemini' ||
-      providerId === 'cloudflare' ||
-      providerId === 'cloudflare-workers-ai'
-    ) {
+    if (providerId === 'cloudflare' || providerId === 'cloudflare-workers-ai') {
       const shared = findCatalogModelByApiId(providerId, modelId);
       if (shared) {
         return shared.displayName;
